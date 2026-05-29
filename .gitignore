@@ -12,3 +12,6 @@ A股数据/metric/
 A股数据/moneyflow/
 A股数据/news/
 A股数据/index_weight/
+
+cache/
+outputs/
