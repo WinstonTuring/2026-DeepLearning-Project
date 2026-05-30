@@ -98,6 +98,31 @@ def compute_features(
             tr = out["turnover_rate"]
             out["turnover_cs_rank"] = out.groupby("trade_date")[tr.name].rank(pct=True)
 
+            # 波动率
+            ret10_std = g["ret"].transform(lambda s: s.rolling(10, min_periods=10).std())
+            ret20_std = g["ret"].transform(lambda s: s.rolling(20, min_periods=20).std())
+            out["ret_std10"] = ret10_std
+            out["volatility_ratio"] = ret10_std / ret20_std.replace(0, np.nan)
+
+            # 5日振幅
+            high_5 = g["high"].transform(lambda s: s.rolling(5, min_periods=5).max())
+            low_5 = g["low"].transform(lambda s: s.rolling(5, min_periods=5).min())
+            out["amplitude_5"] = high_5 / out["close"].replace(0, np.nan) - 1
+
+            # K线影线
+            higher = out[["open", "close"]].max(axis=1)
+            lower = out[["open", "close"]].min(axis=1)
+            out["upper_shadow"] = (out["high"] - higher) / out["close"].replace(0, np.nan)
+            out["lower_shadow"] = (lower - out["low"]) / out["close"].replace(0, np.nan)
+
+            # 截面波动率 / 成交额分位数
+            out["cs_vol_rank"] = out.groupby("trade_date")["ret_std10"].rank(pct=True)
+            out["cs_amount_rank"] = out.groupby("trade_date")["amount"].rank(pct=True)
+
+            # 指数权重（来自 index_weight 合并列，若不存在则填 0）
+            if "weight_000300" not in out.columns:
+                out["weight_000300"] = 0.0
+
         out["label"] = g["close"].shift(-1) / out["close"] - 1
         out = out.replace([np.inf, -np.inf], np.nan)
         pbar.update(1)

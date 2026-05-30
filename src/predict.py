@@ -61,8 +61,17 @@ def _valid_series_at_end(series, end_idx: int) -> bool:
     return True
 
 
+def _normalize_models(
+    models: torch.nn.Module | list[torch.nn.Module],
+) -> list[torch.nn.Module]:
+    """单模型与多模型集成统一为列表。"""
+    if isinstance(models, torch.nn.Module):
+        return [models]
+    return list(models)
+
+
 def predict_on_date(
-    model: torch.nn.Module,
+    models: torch.nn.Module | list[torch.nn.Module],
     panel: pd.DataFrame,
     series_map: dict,
     predict_date: int,
@@ -94,18 +103,26 @@ def predict_on_date(
     if not windows:
         return pd.DataFrame()
 
-    scores: list[float] = []
-    model.eval()
-    with torch.no_grad():
-        for start in range(0, len(windows), infer_batch_size):
-            batch_x = np.stack(windows[start : start + infer_batch_size], axis=0)
-            x_tensor = torch.from_numpy(batch_x.astype(np.float32)).to(device)
-            batch_scores = model(x_tensor).detach().cpu().numpy()
-            scores.extend(batch_scores.tolist())
+    model_list = _normalize_models(models)
+
+    # Ensemble: average scores across all models
+    x_stacked = np.stack(windows, axis=0).astype(np.float32)
+    all_scores = np.zeros(len(x_stacked), dtype=np.float32)
+
+    for model in model_list:
+        model.eval()
+        model.to(device)
+        with torch.no_grad():
+            for start in range(0, len(x_stacked), infer_batch_size):
+                batch_x = torch.from_numpy(x_stacked[start : start + infer_batch_size]).to(device)
+                batch_scores = model(batch_x).detach().cpu().numpy()
+                all_scores[start : start + len(batch_scores)] += batch_scores
+
+    all_scores /= len(model_list)
 
     rows = [
         {"trade_date": predict_date, "ts_code": code, "score": score}
-        for code, score in zip(codes, scores)
+        for code, score in zip(codes, all_scores)
     ]
     result = pd.DataFrame(rows)
     if result.empty:
@@ -126,8 +143,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--checkpoint",
         type=Path,
-        default=OUTPUT_DIR / "deploy_model.pt",
-        help="默认 deploy_model.pt，不存在则用 best_model.pt",
+        default=None,
+        nargs="+",
+        help="模型权重路径。可指定多个做集成。默认: deploy_model.pt, 不存在则用 best_model.pt",
     )
     parser.add_argument("--predict-date", type=str, default=None, help="YYYYMMDD，默认取数据最新交易日")
     parser.add_argument("--top-k", type=int, default=20)
@@ -144,21 +162,47 @@ def main() -> None:
     args = parse_args()
     device = torch.device(args.device)
 
-    ckpt = args.checkpoint
-    if not ckpt.exists():
-        ckpt = OUTPUT_DIR / "best_model.pt"
-    if not ckpt.exists():
-        raise FileNotFoundError(
-            "未找到模型权重，请先运行: python -u -m src.train 或 python -u -m src.train --deploy"
-        )
-    print(f"加载模型: {ckpt}", flush=True)
+    # Resolve checkpoint paths
+    if args.checkpoint:
+        ckpt_paths = args.checkpoint
+    else:
+        # Default: try deploy_model.pt first, then best_model.pt
+        deploy_ckpt = OUTPUT_DIR / "deploy_model.pt"
+        best_ckpt = OUTPUT_DIR / "best_model.pt"
+        if deploy_ckpt.exists():
+            ckpt_paths = [deploy_ckpt]
+        elif best_ckpt.exists():
+            ckpt_paths = [best_ckpt]
+        else:
+            raise FileNotFoundError(
+                "未找到模型权重，请先运行: python -u -m src.train 或 python -u -m src.train --deploy"
+            )
 
-    model, config = load_checkpoint(ckpt, device)
-    window = int(config.get("window", DEFAULT_WINDOW))
-    n_features = int(config.get("n_features", 12))
-    feature_profile = resolve_feature_profile(
-        config.get("feature_profile"), n_features
-    )
+    models = []
+    window = DEFAULT_WINDOW
+    n_features = DEFAULT_NUM_FEATURES
+    feature_profile = "extended"
+
+    for ckpt_path in ckpt_paths:
+        if not ckpt_path.exists():
+            print(f"  警告: 跳过不存在的权重 {ckpt_path}", flush=True)
+            continue
+        print(f"加载模型: {ckpt_path}", flush=True)
+        model, config = load_checkpoint(ckpt_path, device)
+        models.append(model)
+        window = int(config.get("window", DEFAULT_WINDOW))
+        n_features = int(config.get("n_features", 12))
+        feature_profile = resolve_feature_profile(
+            config.get("feature_profile"), n_features
+        )
+
+    if not models:
+        raise RuntimeError("没有成功加载任何模型")
+
+    if len(models) > 1:
+        print(f"集成模式: {len(models)} 个模型取平均", flush=True)
+    else:
+        print("单模型模式", flush=True)
 
     if args.predict_date:
         predict_date = int(args.predict_date)
@@ -183,7 +227,7 @@ def main() -> None:
 
     print(
         f"加载 {load_start} ~ {load_end} 数据，预测交易日 {predict_date} "
-        f"(特征={feature_profile}) ...",
+        f"(特征={feature_profile}, 模型={len(models)}) ...",
         flush=True,
     )
     if feat_cache is not None and feat_cache.exists():
@@ -210,7 +254,7 @@ def main() -> None:
     series_map = build_stock_series(panel, feature_profile)
 
     result = predict_on_date(
-        model=model,
+        models=models,
         panel=panel,
         series_map=series_map,
         predict_date=predict_date,

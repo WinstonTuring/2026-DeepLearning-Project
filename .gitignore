@@ -15,3 +15,9 @@ A股数据/index_weight/
 
 cache/
 outputs/
+
+# 个人实验报告目录，不推送
+zby/
+
+# Synology/云盘同步冲突副本
+*(SFConflict*)*

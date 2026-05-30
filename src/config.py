@@ -57,6 +57,15 @@ EXTENDED_FEATURE_COLUMNS = LEGACY_FEATURE_COLUMNS + [
     "net_mf_ratio",
     "ret_cs_rank",
     "turnover_cs_rank",
+    # 波动率 + K线 + 截面排位 + 指数权重
+    "ret_std10",
+    "volatility_ratio",
+    "amplitude_5",
+    "upper_shadow",
+    "lower_shadow",
+    "cs_vol_rank",
+    "cs_amount_rank",
+    "weight_000300",
 ]
 
 FEATURE_PROFILES: dict[str, list[str]] = {

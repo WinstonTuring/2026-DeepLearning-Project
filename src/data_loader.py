@@ -164,13 +164,56 @@ def _load_daily_aux_folder(
     return pd.concat(chunks, ignore_index=True)
 
 
+def _load_index_weights(
+    data_dir: Path,
+    start_date: str,
+    end_date: str,
+) -> pd.DataFrame | None:
+    """读取沪深300权重数据，返回 (ts_code, trade_date, weight_000300) DataFrame。"""
+    iw_dir = data_dir / "index_weight"
+    if not iw_dir.is_dir():
+        return None
+
+    # 找出沪深300权重文件
+    files = sorted(iw_dir.glob("*000300*.csv"))
+    if not files:
+        # 尝试按日CSV格式
+        files = _iter_date_files(iw_dir, start_date, end_date)
+        if not files:
+            return None
+
+    chunks: list[pd.DataFrame] = []
+    for path in tqdm(files, desc="读取指数权重", unit="文件", dynamic_ncols=True, mininterval=0.3):
+        try:
+            df = pd.read_csv(path, dtype={"ts_code": str})
+            if "trade_date" in df.columns:
+                df["trade_date"] = df["trade_date"].astype(int)
+            # 列名可能不同，找权重列
+            weight_col = None
+            for c in df.columns:
+                if "weight" in c.lower():
+                    weight_col = c
+                    break
+            if weight_col is None:
+                continue
+            chunks.append(df[["ts_code", "trade_date", weight_col]].rename(
+                columns={weight_col: "weight_000300"}
+            ))
+        except Exception as e:
+            _log(f"  跳过权重文件 {path.name}: {e}")
+
+    if not chunks:
+        return None
+    return pd.concat(chunks, ignore_index=True)
+
+
 def merge_auxiliary_data(
     panel: pd.DataFrame,
     data_dir: Path,
     start_date: str,
     end_date: str,
 ) -> pd.DataFrame:
-    """合并 metric / moneyflow 进阶数据（按日 CSV，左连接）。"""
+    """合并 metric / moneyflow / index_weight 进阶数据（按日 CSV，左连接）。"""
     out = panel.copy()
 
     metric = _load_daily_aux_folder(
@@ -195,6 +238,13 @@ def merge_auxiliary_data(
     if mf is not None:
         with tqdm(total=1, desc="合并 moneyflow", bar_format="{desc}: {elapsed}") as pbar:
             out = out.merge(mf, on=["ts_code", "trade_date"], how="left")
+            pbar.update(1)
+
+    iw = _load_index_weights(data_dir, start_date, end_date)
+    if iw is not None:
+        with tqdm(total=1, desc="合并指数权重", bar_format="{desc}: {elapsed}") as pbar:
+            out = out.merge(iw, on=["ts_code", "trade_date"], how="left")
+            out["weight_000300"] = out["weight_000300"].fillna(0.0)
             pbar.update(1)
 
     return out

@@ -47,6 +47,7 @@ from .dataset import (
 )
 from .evaluate import evaluate_loader
 from .features import compute_features, cross_sectional_label
+from .advanced_model import ICLoss
 from .model import build_model
 
 
@@ -56,6 +57,33 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+class WarmupCosScheduler:
+    """Linear warmup + cosine annealing LR scheduler."""
+
+    def __init__(self, optimizer, warmup_steps, total_steps, base_lr, min_lr=1e-6):
+        self.optimizer = optimizer
+        self.warmup_steps = max(warmup_steps, 1)
+        self.total_steps = max(total_steps, 1)
+        self.base_lr = base_lr
+        self.min_lr = min_lr
+        self.current_step = 0
+
+    def step(self):
+        self.current_step += 1
+        if self.current_step <= self.warmup_steps:
+            lr = self.base_lr * self.current_step / self.warmup_steps
+        else:
+            progress = (self.current_step - self.warmup_steps) / max(
+                self.total_steps - self.warmup_steps, 1
+            )
+            lr = self.min_lr + (self.base_lr - self.min_lr) * 0.5 * (
+                1 + np.cos(np.pi * progress)
+            )
+        for pg in self.optimizer.param_groups:
+            pg["lr"] = lr
+        return lr
 
 
 def latest_daily_date(data_dir: Path) -> str:
@@ -142,6 +170,7 @@ def prepare_data(
     return panel, series_map, train_samples, val_samples, feature_profile, n_features
 
 
+
 def train_one_epoch(
     model: nn.Module,
     loader: DataLoader,
@@ -150,6 +179,7 @@ def train_one_epoch(
     device: torch.device,
     epoch: int,
     total_epochs: int,
+    use_amp: bool = True,
 ) -> float:
     model.train()
     total_loss = 0.0
@@ -165,8 +195,9 @@ def train_one_epoch(
         x = x.to(device)
         y = y.to(device)
         optimizer.zero_grad()
-        pred = model(x)
-        loss = loss_fn(pred, y)
+        with torch.cuda.amp.autocast(enabled=use_amp):
+            pred = model(x)
+            loss = loss_fn(pred, y)
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0)
         optimizer.step()
@@ -174,6 +205,7 @@ def train_one_epoch(
         n += x.size(0)
         pbar.set_postfix(loss=f"{float(loss.item()):.6f}")
     return total_loss / max(n, 1)
+
 
 
 def save_checkpoint(path: Path, model: nn.Module, config: dict) -> None:
@@ -186,7 +218,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
     parser.add_argument("--cache-dir", type=Path, default=CACHE_DIR)
-    parser.add_argument("--model", choices=["gru", "mlp", "tmpc"], default="gru")
+    parser.add_argument("--model", choices=["gru", "mlp", "tmpc", "csr", "adv", "tfr"], default="gru")
     parser.add_argument("--window", type=int, default=DEFAULT_WINDOW)
     parser.add_argument("--hidden", type=int, default=DEFAULT_HIDDEN)
     parser.add_argument("--epochs", type=int, default=25)
@@ -196,6 +228,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seeds", type=int, nargs="+", help="训练多种子模型, 如 --seeds 42 123 2024")
+    parser.add_argument("--warmup-steps", type=int, default=50, help="Warmup 步数")
+    parser.add_argument("--no-amp", action="store_true", help="关闭混合精度 (默认开启)")
     parser.add_argument("--fast", action="store_true")
     parser.add_argument(
         "--deploy",
@@ -207,7 +242,7 @@ def parse_args() -> argparse.Namespace:
         "--feature-profile",
         choices=["legacy", "extended"],
         default=DEFAULT_FEATURE_PROFILE,
-        help="legacy=12维(OHLCV); extended=22维(含基本面/资金流/技术指标/截面排位)",
+        help="legacy=12维(OHLCV); extended=30维(含基本面/资金流/技术指标/截面排位)",
     )
     parser.add_argument(
         "--device",
@@ -216,9 +251,115 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def train_one_run(args, device, panel, series_map, train_samples, val_samples, feature_profile, n_features, seed: int):
+    """训练单个种子模型, 返回 best_ic."""
+    set_seed(seed)
+    if args.seeds:
+        seed_suffix = f"_s{seed}"
+    else:
+        seed_suffix = ""
+
+    train_ds = StockWindowDataset(train_samples, series_map, window=args.window)
+    val_ds = StockWindowDataset(val_samples, series_map, window=args.window, return_meta=True)
+
+    train_loader = DataLoader(
+        train_ds, batch_size=args.batch_size, shuffle=True, num_workers=args.num_workers
+    )
+    val_loader = DataLoader(
+        val_ds, batch_size=args.batch_size, shuffle=False,
+        num_workers=args.num_workers, collate_fn=collate_with_meta,
+    )
+
+    model = build_model(
+        args.model, n_features=n_features, window=args.window, hidden_dim=args.hidden,
+    ).to(device)
+
+    # tfr/adv 模型使用 ICLoss（含截面方差正则，防止分数塌缩）
+    if args.model in ("tfr", "adv"):
+        loss_fn = ICLoss(delta=1.0, ic_weight=0.5, var_weight=0.01)
+        print(f"  使用 ICLoss (ic_weight=0.5, var_weight=0.01)", flush=True)
+    else:
+        loss_fn = nn.HuberLoss()
+    run_lr = args.lr * 0.5 if args.model == "tfr" else args.lr
+    if args.model == "tfr" and run_lr != args.lr:
+        print(f"  tfr 使用较低学习率: {run_lr:.2e}", flush=True)
+
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=run_lr, weight_decay=args.weight_decay
+    )
+
+    total_steps = args.epochs * max(len(train_loader), 1)
+    scheduler = WarmupCosScheduler(
+        optimizer, warmup_steps=args.warmup_steps, total_steps=total_steps, base_lr=run_lr,
+    )
+
+    # tfr 含多路 Conv+Norm，AMP 下 BatchNorm/GroupNorm 仍可能不稳定
+    use_amp = not args.no_amp and device.type == "cuda" and args.model != "tfr"
+
+    run_config = {
+        "model": args.model,
+        "window": args.window,
+        "n_features": n_features,
+        "feature_profile": feature_profile,
+        "hidden_dim": args.hidden,
+        "seed": seed,
+        "train_start": args._train_start,
+        "train_end": args._train_end,
+        "val_start": args._val_start,
+        "val_end": args._val_end,
+    }
+
+    if args.deploy:
+        ckpt_best = args.output_dir / f"deploy_model{seed_suffix}.pt"
+    else:
+        ckpt_best = args.output_dir / f"best_model{seed_suffix}.pt"
+
+    best_ic = -float("inf")
+    stale = 0
+    history: list[dict] = []
+
+    for epoch in range(1, args.epochs + 1):
+        train_loss = train_one_epoch(
+            model, train_loader, optimizer, loss_fn, device, epoch, args.epochs, use_amp
+        )
+        scheduler_lr = scheduler.step()
+        val_metrics = evaluate_loader(model, val_loader, device, loss_fn=loss_fn)
+        ic = val_metrics.get("ic_mean", float("nan"))
+
+        row = {"epoch": epoch, "train_loss": train_loss, "lr": scheduler_lr, **val_metrics}
+        history.append(row)
+
+        ic_str = f"{ic:.4f}" if np.isfinite(ic) else "nan"
+        icir = val_metrics.get("icir", float("nan"))
+        icir_str = f"{icir:.4f}" if np.isfinite(icir) else "nan"
+        print(
+            f"Epoch {epoch:02d} | lr={scheduler_lr:.2e} | train_loss={train_loss:.6f} "
+            f"| val_loss={val_metrics['loss']:.6f} "
+            f"| IC={ic_str} | ICIR={icir_str} "
+            f"| pred_std={val_metrics.get('pred_std', 0):.2e}",
+            flush=True,
+        )
+
+        if np.isfinite(ic) and ic > best_ic:
+            best_ic = ic
+            stale = 0
+            save_checkpoint(ckpt_best, model, run_config)
+            print(f"  → 保存最佳模型 IC={ic:.4f} -> {ckpt_best}", flush=True)
+        else:
+            stale += 1
+            if stale >= args.patience:
+                print(f"早停: 验证 IC 连续 {args.patience} 轮未提升", flush=True)
+                break
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with open(args.output_dir / f"train_history{seed_suffix}.json", "w", encoding="utf-8") as f:
+        json.dump(history, f, ensure_ascii=False, indent=2)
+
+    return best_ic
+
+
 def main() -> None:
     args = parse_args()
-    set_seed(args.seed)
     device = torch.device(args.device)
 
     print("=" * 60, flush=True)
@@ -241,6 +382,12 @@ def main() -> None:
         train_start, train_end = TRAIN_START, TRAIN_END
         val_start, val_end = VAL_START, VAL_END
 
+    # store split info on args for sub-runs
+    args._train_start = train_start
+    args._train_end = train_end
+    args._val_start = val_start
+    args._val_end = val_end
+
     panel, series_map, train_samples, val_samples, feature_profile, n_features = prepare_data(
         data_dir=args.data_dir,
         load_start=load_start,
@@ -256,130 +403,21 @@ def main() -> None:
     )
     print(f"特征配置: {feature_profile} | n_features={n_features}", flush=True)
 
-    if args.deploy:
-        # 部署：用训练+验证全部样本学习（更多数据）
+    if args.deploy and not args.seeds:
         all_samples = train_samples + val_samples
-        train_ds = StockWindowDataset(all_samples, series_map, window=args.window)
-        val_ds = StockWindowDataset(
-            val_samples, series_map, window=args.window, return_meta=True
-        )
-        ckpt_best = args.output_dir / "deploy_model.pt"
-    else:
-        train_ds = StockWindowDataset(train_samples, series_map, window=args.window)
-        val_ds = StockWindowDataset(
-            val_samples, series_map, window=args.window, return_meta=True
-        )
-        ckpt_best = args.output_dir / "best_model.pt"
+        train_samples = all_samples
 
-    print(
-        f"数据就绪 | 训练样本: {len(train_ds):,} | 验证样本: {len(val_ds):,}",
-        flush=True,
-    )
+    seeds = args.seeds or [args.seed]
+    print(f"种子数: {len(seeds)}, 种子: {seeds}", flush=True)
 
-    train_loader = DataLoader(
-        train_ds,
-        batch_size=args.batch_size,
-        shuffle=True,
-        num_workers=args.num_workers,
-    )
-    val_loader = DataLoader(
-        val_ds,
-        batch_size=args.batch_size,
-        shuffle=False,
-        num_workers=args.num_workers,
-        collate_fn=collate_with_meta,
-    )
-
-    model = build_model(
-        args.model,
-        n_features=n_features,
-        window=args.window,
-        hidden_dim=args.hidden,
-    ).to(device)
-
-    # 若有已训练权重，部署阶段可热启动（特征维数须一致）
-    warm = args.output_dir / "best_model.pt"
-    if args.deploy and warm.exists():
-        ckpt = torch.load(warm, map_location=device, weights_only=False)
-        old_cfg = ckpt.get("config", {})
-        old_h = old_cfg.get("hidden_dim", 64)
-        old_f = old_cfg.get("n_features", 12)
-        if old_h == args.hidden and old_f == n_features:
-            model.load_state_dict(ckpt["model_state_dict"])
-            print(f"从 {warm} 热启动部署训练", flush=True)
-        else:
-            print(
-                f"跳过热启动（checkpoint hidden={old_h} n_features={old_f} "
-                f"与当前 hidden={args.hidden} n_features={n_features} 不一致）",
-                flush=True,
-            )
-
-    loss_fn = nn.HuberLoss()
-    optimizer = torch.optim.AdamW(
-        model.parameters(), lr=args.lr, weight_decay=args.weight_decay
-    )
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="max", factor=0.5, patience=2, min_lr=1e-5
-    )
-
-    run_config = {
-        "model": args.model,
-        "window": args.window,
-        "n_features": n_features,
-        "feature_profile": feature_profile,
-        "hidden_dim": args.hidden,
-        "train_start": train_start,
-        "train_end": train_end,
-        "val_start": val_start,
-        "val_end": val_end,
-        "load_start": load_start,
-        "load_end": load_end,
-        "deploy": args.deploy,
-    }
-
-    best_ic = -float("inf")
-    stale = 0
-    history: list[dict] = []
-
-    for epoch in range(1, args.epochs + 1):
-        train_loss = train_one_epoch(
-            model, train_loader, optimizer, loss_fn, device, epoch, args.epochs
-        )
-        val_metrics = evaluate_loader(model, val_loader, device, loss_fn=loss_fn)
-        ic = val_metrics.get("ic_mean", float("nan"))
-        if np.isfinite(ic):
-            scheduler.step(ic)
-
-        row = {"epoch": epoch, "train_loss": train_loss, **val_metrics}
-        history.append(row)
-
-        ic_str = f"{ic:.4f}" if np.isfinite(ic) else "nan"
-        icir = val_metrics.get("icir", float("nan"))
-        icir_str = f"{icir:.4f}" if np.isfinite(icir) else "nan"
-        print(
-            f"Epoch {epoch:02d} | train_loss={train_loss:.6f} "
-            f"| val_loss={val_metrics['loss']:.6f} "
-            f"| IC={ic_str} | ICIR={icir_str} "
-            f"| pred_std={val_metrics.get('pred_std', 0):.2e}",
-            flush=True,
+    for seed in seeds:
+        print(f"\n{'─' * 40} 种子 {seed} {'─' * 40}", flush=True)
+        train_one_run(
+            args, device, panel, series_map, train_samples, val_samples,
+            feature_profile, n_features, seed,
         )
 
-        if np.isfinite(ic) and ic > best_ic:
-            best_ic = ic
-            stale = 0
-            save_checkpoint(ckpt_best, model, run_config)
-            print(f"  → 保存最佳模型 IC={ic:.4f} -> {ckpt_best}", flush=True)
-        else:
-            stale += 1
-            if stale >= args.patience:
-                print(f"早停: 验证 IC 连续 {args.patience} 轮未提升", flush=True)
-                break
-
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    with open(args.output_dir / "train_history.json", "w", encoding="utf-8") as f:
-        json.dump(history, f, ensure_ascii=False, indent=2)
-
-    print(f"\n训练完成。比赛用模型: {ckpt_best}", flush=True)
+    print(f"\n训练完成。", flush=True)
     print("下一步:", flush=True)
     print("  python -u -m src.verify", flush=True)
     print("  python -u -m src.backtest", flush=True)

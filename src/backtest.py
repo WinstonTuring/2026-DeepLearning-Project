@@ -222,7 +222,8 @@ def main() -> None:
             args.data_dir, int(args.start), int(args.end), INITIAL_CASH
         )
         fig_path = plot_equity_curve(
-            curve, args.output_dir / "backtest_equity.png", bench_curve
+            curve, args.output_dir / "backtest_equity.png",
+
         )
         print(f"净值图已保存: {fig_path}", flush=True)
 

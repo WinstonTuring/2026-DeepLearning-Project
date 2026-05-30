@@ -274,15 +274,11 @@ def run_backtest_realistic(
         exec_date = dates[i + 1]
         next_after_exec = date_to_next.get(exec_date, exec_date)
 
-        # T+1 开盘 → 收盘：已持仓股票的日内收益
-        for code, pos in list(positions.items()):
-            o = _get_price(open_px, exec_date, code)
-            c = _get_price(close_px, exec_date, code)
-            if o and c and pos.shares > 0:
-                pnl = pos.shares * (c - o)
-                cash += pnl
-                if cash < 0:
-                    cash = 0.0
+        # 注意：不在此处手动调整 cash 的日内收益。
+        # 之前的 bug：用 close-open 计算日内收益会丢失隔夜跳空（前收→今开），
+        # 且卖出股票的收益也被错误地加到了剩余持仓上。
+        # 正确做法：每天收盘时快照组合市值（cash + 持仓×收盘价），
+        # 期末权益自然反映 close-to-close 收益。
 
         scores_df = predict_on_date(
             model, panel, series_map, signal_date, window, device, top_k=0
