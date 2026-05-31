@@ -123,6 +123,50 @@ def compute_features(
             if "weight_000300" not in out.columns:
                 out["weight_000300"] = 0.0
 
+            # --- 新增特征 ---
+
+            # 5日反转：A股短期反转效应强，负的5日动量
+            out["ret_5d_reversal"] = -out["ret_ma5"]
+
+            # 涨停板距离：收盘价距涨停价（pre_close*1.1）的百分比距离
+            limit_up = pre_close * 1.1
+            out["limit_up_proximity"] = (out["close"] - limit_up) / limit_up.replace(0, np.nan)
+
+            # 跌停板距离：收盘价距跌停价（pre_close*0.9）的百分比距离
+            limit_down = pre_close * 0.9
+            out["limit_down_proximity"] = (out["close"] - limit_down) / limit_down.replace(0, np.nan)
+
+            # 月末效应：当月最后3个交易日标记为1
+            date_series = pd.to_datetime(out["trade_date"].astype(str), format="%Y%m%d")
+            out["_month"] = date_series.dt.month
+            out["_day"] = date_series.dt.day
+            # 每只股票每月最后3个交易日
+            out["_month_end"] = out.groupby(["ts_code", "trade_date"]).cumcount()
+            # 用 groupby transform 计算每月交易日数，然后判断是否为最后3天
+            month_group = out.groupby(["ts_code", "_month"])
+            out["_days_in_month"] = out.groupby(["ts_code", "_month"])["trade_date"].transform("count")
+            out["month_end"] = (out["_days_in_month"] - out["_month_end"] <= 3).astype(np.float32)
+            out = out.drop(columns=["_month", "_day", "_month_end", "_days_in_month"], errors="ignore")
+
+            # 节假日效应：春节、国庆等长假前最后2个交易日标记为1
+            # 简化实现：检测连续3天以上无数据的gap，标记gap前2天
+            out["pre_holiday"] = 0.0
+            for code, grp in out.groupby("ts_code"):
+                dates = grp["trade_date"].values
+                if len(dates) < 3:
+                    continue
+                # 计算相邻交易日间隔（自然日）
+                date_objs = pd.to_datetime(dates.astype(str), format="%Y%m%d")
+                gaps = date_objs.diff().dt.days
+                # 找到间隔>=4天的位置（说明前面有长假）
+                holiday_starts = gaps[gaps >= 4].index
+                for idx in holiday_starts:
+                    # 标记假期前2个交易日
+                    loc = grp.index.get_loc(idx)
+                    if loc >= 2:
+                        out.loc[grp.index[loc - 1], "pre_holiday"] = 1.0
+                        out.loc[grp.index[loc - 2], "pre_holiday"] = 1.0
+
         out["label"] = g["close"].shift(-1) / out["close"] - 1
         out = out.replace([np.inf, -np.inf], np.nan)
         pbar.update(1)

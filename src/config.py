@@ -66,6 +66,12 @@ EXTENDED_FEATURE_COLUMNS = LEGACY_FEATURE_COLUMNS + [
     "cs_vol_rank",
     "cs_amount_rank",
     "weight_000300",
+    # 新增：短期反转 + 涨跌停距离 + 日历效应
+    "ret_5d_reversal",
+    "limit_up_proximity",
+    "limit_down_proximity",
+    "month_end",
+    "pre_holiday",
 ]
 
 FEATURE_PROFILES: dict[str, list[str]] = {
