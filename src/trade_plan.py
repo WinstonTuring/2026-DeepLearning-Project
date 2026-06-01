@@ -6,7 +6,36 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import DATA_DIR, DEFAULT_K_TRADE, DEFAULT_N_HOLD, INITIAL_CASH, OUTPUT_DIR
+from .config import BUY_DIR, DATA_DIR, DEFAULT_K_TRADE, DEFAULT_N_HOLD, INITIAL_CASH, OUTPUT_DIR
+
+
+def _save_daily_record(plan: dict, trade_date: int, record_dir: Path) -> None:
+    """将调仓计划写入 buy/ 目录，便于比赛每日留档。"""
+    record_dir.mkdir(parents=True, exist_ok=True)
+    plan_path = record_dir / f"{trade_date}_trade_plan.json"
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    rows: list[dict] = []
+    for x in plan.get("sell", []):
+        rows.append({"side": "sell", **x})
+    for x in plan.get("buy", []):
+        rows.append({"side": "buy", **x})
+    fp = plan.get("full_position", {})
+    for d in fp.get("details", []):
+        rows.append({
+            "side": "target",
+            "ts_code": d["ts_code"],
+            "name": d.get("name", ""),
+            "open_price": d.get("open_price"),
+            "buy_price": d.get("buy_price"),
+            "target_shares": d.get("target_shares"),
+            "target_value": d.get("target_value"),
+            "action": d.get("action", ""),
+        })
+    if rows:
+        pd.DataFrame(rows).to_csv(record_dir / f"{trade_date}_orders.csv", index=False)
+
+    print(f"每日记录: {plan_path}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -19,6 +48,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--output", type=Path, default=OUTPUT_DIR / "trade_plan.json")
     p.add_argument("--full-position", action="store_true", help="输出满仓调仓建议（含目标股数）")
     p.add_argument("--account-value", type=float, default=INITIAL_CASH, help="账户总资产（满仓模式）")
+    p.add_argument(
+        "--record-dir",
+        type=Path,
+        default=BUY_DIR,
+        help="每日交易记录目录；传空路径可关闭",
+    )
     return p.parse_args()
 
 
@@ -110,6 +145,7 @@ def main() -> None:
                 full_position_details.append({
                     "ts_code": code, "name": name_map.get(code, ""),
                     "open_price": None, "target_shares": 0, "target_value": per_stock_value,
+                    "action": "暂无开盘价，请按市价约10万/只买入",
                 })
                 continue
             # 买入价加滑点
@@ -158,6 +194,9 @@ def main() -> None:
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if args.record_dir:
+        _save_daily_record(plan, trade_date, args.record_dir)
 
     print(f"交易日 {trade_date} 调仓建议 ({plan['action']}):")
     if plan.get("sell"):

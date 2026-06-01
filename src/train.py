@@ -27,10 +27,17 @@ from .config import (
     FAST_VAL_START,
     FULL_LOAD_START,
     OUTPUT_DIR,
+    REPORT_TEST_END,
+    REPORT_TRAIN_END,
+    REPORT_TRAIN_START,
+    REPORT_VAL_END,
+    REPORT_VAL_START,
     TRAIN_END,
     TRAIN_START,
     VAL_END,
     VAL_START,
+    LABEL_VERSION,
+    panel_cache_path,
 )
 from .data_loader import (
     load_daily_panel,
@@ -113,14 +120,17 @@ def prepare_data(
 
     cache_dir.mkdir(parents=True, exist_ok=True)
     processed_cache = (
-        cache_dir / f"panel_{load_start}_{load_end}_{feature_profile}.parquet"
+        panel_cache_path(cache_dir, load_start, load_end, feature_profile)
         if use_cache
         else None
     )
     raw_cache = cache_dir / f"daily_{load_start}_{load_end}.parquet" if use_cache else None
 
     if processed_cache is not None and processed_cache.exists():
-        print(f"  从特征缓存加载 ({feature_profile}) ...", flush=True)
+        print(
+            f"  从特征缓存加载 ({feature_profile}, 标签={LABEL_VERSION}: zscore(close[T+1]/open[T+1]-1)) ...",
+            flush=True,
+        )
         panel = pd.read_parquet(processed_cache)
         panel["ts_code"] = panel["ts_code"].astype(str)
         panel["trade_date"] = panel["trade_date"].astype(int)
@@ -237,6 +247,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="用 2019~最新数据训练 deploy_model.pt（6 月比赛用）",
     )
+    parser.add_argument(
+        "--report-split",
+        action="store_true",
+        help="实验报告划分：训2019-2023，验证2024（测试2025 用 compare_models 评估）",
+    )
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument(
         "--feature-profile",
@@ -296,6 +311,12 @@ def train_one_run(args, device, panel, series_map, train_samples, val_samples, f
     # tfr 含多路 Conv+Norm，AMP 下 BatchNorm/GroupNorm 仍可能不稳定
     use_amp = not args.no_amp and device.type == "cuda" and args.model != "tfr"
 
+    if args.report_split:
+        split_name = "report"
+    elif args.deploy:
+        split_name = "deploy"
+    else:
+        split_name = "default"
     run_config = {
         "model": args.model,
         "window": args.window,
@@ -303,6 +324,7 @@ def train_one_run(args, device, panel, series_map, train_samples, val_samples, f
         "feature_profile": feature_profile,
         "hidden_dim": args.hidden,
         "seed": seed,
+        "split": split_name,
         "train_start": args._train_start,
         "train_end": args._train_end,
         "val_start": args._val_start,
@@ -377,6 +399,15 @@ def main() -> None:
         train_start, train_end = TRAIN_START, load_end
         val_start, val_end = VAL_START, min(VAL_END, load_end)
         print(f"【部署训练】数据截止 {load_end}，训练区间 {train_start}~{train_end}", flush=True)
+    elif args.report_split:
+        load_start, load_end = FULL_LOAD_START, REPORT_TEST_END
+        train_start, train_end = REPORT_TRAIN_START, REPORT_TRAIN_END
+        val_start, val_end = REPORT_VAL_START, REPORT_VAL_END
+        print(
+            f"【报告划分】训 {train_start}~{train_end} | 验证 {val_start}~{val_end} | "
+            f"测试 2025 请运行 compare_models",
+            flush=True,
+        )
     else:
         load_start, load_end = FULL_LOAD_START, VAL_END
         train_start, train_end = TRAIN_START, TRAIN_END

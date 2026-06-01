@@ -17,7 +17,7 @@ def compute_features(
 ) -> pd.DataFrame:
     """
     在面板数据上计算特征与标签。
-    标签: 下一交易日收益率 close_{t+1}/close_t - 1
+    标签: 下一交易日收益率 close[T+1]/open[T+1] - 1（与 T+1 开盘成交回测对齐）
     """
     with tqdm(total=1, desc="计算特征与标签", bar_format="{desc}: {elapsed}") as pbar:
         out = df.sort_values(["ts_code", "trade_date"]).copy()
@@ -156,8 +156,9 @@ def compute_features(
                 if len(dates) < 3:
                     continue
                 # 计算相邻交易日间隔（自然日）
-                date_objs = pd.to_datetime(dates.astype(str), format="%Y%m%d")
-                gaps = date_objs.diff().dt.days
+                # 为保留原始索引，使用 Series 计算差值并可使用 .dt 访问
+                date_series = pd.Series(pd.to_datetime(dates.astype(str), format="%Y%m%d"), index=grp.index)
+                gaps = date_series.diff().dt.days
                 # 找到间隔>=4天的位置（说明前面有长假）
                 holiday_starts = gaps[gaps >= 4].index
                 for idx in holiday_starts:
@@ -167,7 +168,10 @@ def compute_features(
                         out.loc[grp.index[loc - 1], "pre_holiday"] = 1.0
                         out.loc[grp.index[loc - 2], "pre_holiday"] = 1.0
 
-        out["label"] = g["close"].shift(-1) / out["close"] - 1
+        # T 行：可交易收益 close[T+1]/open[T+1]-1（与 T+1 开盘成交回测对齐）
+        next_open = g["open"].shift(-1)
+        next_close = g["close"].shift(-1)
+        out["label"] = next_close / next_open - 1
         out = out.replace([np.inf, -np.inf], np.nan)
         pbar.update(1)
     return out
@@ -179,7 +183,7 @@ def feature_matrix(df: pd.DataFrame, feature_profile: str = "extended") -> np.nd
 
 
 def cross_sectional_label(panel: pd.DataFrame) -> pd.DataFrame:
-    """将 label 转为当日截面 z-score。"""
+    """将 raw label（close[T+1]/open[T+1]-1）转为当日截面 z-score。"""
     out = panel.copy()
     out["label"] = out.groupby("trade_date")["label"].transform(
         lambda x: (x - x.mean()) / (x.std() + 1e-8)

@@ -6,17 +6,36 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "A股数据"
 CACHE_DIR = PROJECT_ROOT / "cache"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
+BUY_DIR = OUTPUT_DIR / "buy"  # 比赛每日交易记录
 
 DEFAULT_WINDOW = 60
 DEFAULT_HIDDEN = 128
 DEFAULT_FEATURE_PROFILE = "extended"
 
-# 数据划分
+# 数据划分（默认：2019-2024 训，2025 验证/早停）
 TRAIN_START = "20190101"
 TRAIN_END = "20241231"
 VAL_START = "20250101"
 VAL_END = "20251231"
 FULL_LOAD_START = "20170101"
+
+# 实验报告划分：训练≤2023，验证=2024，测试=2025（样本外）
+REPORT_TRAIN_START = "20190101"
+REPORT_TRAIN_END = "20231231"
+REPORT_VAL_START = "20240101"
+REPORT_VAL_END = "20241231"
+REPORT_TEST_START = "20250101"
+REPORT_TEST_END = "20251231"
+
+# 训练标签：T 收盘信号 → T+1 开盘买、T+1 收盘估值（与 backtest_engine 一致）
+LABEL_VERSION = "oc_t1_v1"
+
+
+def panel_cache_path(
+    cache_dir: Path, load_start: str, load_end: str, feature_profile: str
+) -> Path:
+    return cache_dir / f"panel_{load_start}_{load_end}_{feature_profile}_{LABEL_VERSION}.parquet"
+
 
 # 回测 / 模拟盘默认策略（与实验文档一致）
 DEFAULT_N_HOLD = 10

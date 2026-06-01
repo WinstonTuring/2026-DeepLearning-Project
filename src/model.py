@@ -338,6 +338,8 @@ def build_model(
     **kwargs,
 ) -> nn.Module:
     """按名称构建模型。"""
+    if kwargs.get("dropout") is None:
+        kwargs.pop("dropout", None)
     if name == "gru":
         return GRURanker(n_features=n_features, hidden_dim=hidden_dim, **kwargs)
     if name == "mlp":

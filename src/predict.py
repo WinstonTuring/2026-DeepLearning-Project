@@ -8,6 +8,7 @@ import pandas as pd
 import torch
 
 from .config import (
+    BUY_DIR,
     CACHE_DIR,
     DATA_DIR,
     DEFAULT_NUM_FEATURES,
@@ -39,7 +40,7 @@ def _load_history_start(trade_date: int, window: int, buffer_days: int = 40) -> 
 
 
 def load_checkpoint(ckpt_path: Path, device: torch.device):
-    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    ckpt = torch.load(ckpt_path, map_location=device)
     config = ckpt["config"]
     model = build_model(
         config["model"],
@@ -150,6 +151,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--predict-date", type=str, default=None, help="YYYYMMDD，默认取数据最新交易日")
     parser.add_argument("--top-k", type=int, default=20)
     parser.add_argument("--output", type=Path, default=OUTPUT_DIR / "predictions.csv")
+    parser.add_argument(
+        "--record-dir",
+        type=Path,
+        default=BUY_DIR,
+        help="每日交易记录目录，保存 predictions 副本；传空路径可关闭",
+    )
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument(
         "--device",
@@ -269,6 +276,13 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     result.to_csv(args.output, index=False)
     print(f"\n共 {len(result)} 只股票出分，已保存: {args.output}", flush=True)
+
+    if args.record_dir:
+        args.record_dir.mkdir(parents=True, exist_ok=True)
+        record_path = args.record_dir / f"{predict_date}_predictions.csv"
+        result.to_csv(record_path, index=False)
+        print(f"每日记录: {record_path}", flush=True)
+
     print(
         "\n生成调仓建议: python -u -m src.trade_plan "
         f"--predictions {args.output}",
