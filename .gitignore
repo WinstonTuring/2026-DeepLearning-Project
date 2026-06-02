@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.pt
+*.pth
+.ipynb_checkpoints/
+.DS_Store
+.vscode/
+
+cache/
+outputs/
+
+# 个人实验报告目录，不推送
+zby/
+
+# Synology/云盘同步冲突副本
+*(SFConflict*)*
