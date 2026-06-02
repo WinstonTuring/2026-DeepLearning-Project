@@ -48,6 +48,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--output", type=Path, default=OUTPUT_DIR / "trade_plan.json")
     p.add_argument("--full-position", action="store_true", help="输出满仓调仓建议（含目标股数）")
     p.add_argument("--account-value", type=float, default=INITIAL_CASH, help="账户总资产（满仓模式）")
+    p.add_argument("--max-per-industry", type=int, default=2, help="同一行业最多持有几只股票（0=不限制）")
     p.add_argument(
         "--record-dir",
         type=Path,
@@ -80,6 +81,36 @@ def _get_next_open(daily_dir: Path, trade_date: int, codes: list[str]) -> dict[s
     return opens
 
 
+def _select_diversified(
+    ranked_codes: list[str],
+    industry_map: dict[str, str],
+    n_select: int,
+    max_per_industry: int,
+    existing_codes: list[str] | None = None,
+) -> list[str]:
+    """从 ranked_codes（按分数降序）中选 n_select 只，同一行业不超过 max_per_industry。"""
+    if max_per_industry <= 0:
+        return ranked_codes[:n_select]
+
+    # 统计已有持仓的行业分布
+    industry_count: dict[str, int] = {}
+    if existing_codes:
+        for c in existing_codes:
+            ind = industry_map.get(c, "未知")
+            industry_count[ind] = industry_count.get(ind, 0) + 1
+
+    selected: list[str] = []
+    for c in ranked_codes:
+        if len(selected) >= n_select:
+            break
+        ind = industry_map.get(c, "未知")
+        if industry_count.get(ind, 0) >= max_per_industry:
+            continue
+        selected.append(c)
+        industry_count[ind] = industry_count.get(ind, 0) + 1
+    return selected
+
+
 def main() -> None:
     args = parse_args()
     pred = pd.read_csv(args.predictions, dtype={"ts_code": str})
@@ -87,6 +118,7 @@ def main() -> None:
 
     basic = pd.read_csv(args.basic, dtype={"ts_code": str, "name": str})
     name_map = dict(zip(basic["ts_code"], basic["name"]))
+    industry_map = dict(zip(basic["ts_code"], basic["industry"]))
 
     if args.holdings and args.holdings.exists():
         holdings = json.loads(args.holdings.read_text(encoding="utf-8"))
@@ -96,35 +128,54 @@ def main() -> None:
     score_map = dict(zip(pred["ts_code"], pred["score"]))
     trade_date = int(pred["trade_date"].iloc[0])
 
-    plan: dict = {"trade_date": trade_date, "n_hold": args.n_hold, "k_trade": args.k_trade}
+    plan: dict = {
+        "trade_date": trade_date,
+        "n_hold": args.n_hold,
+        "k_trade": args.k_trade,
+        "max_per_industry": args.max_per_industry,
+    }
 
     target_codes: list[str] = []
 
     if not holdings:
-        target_codes = pred.head(args.n_hold)["ts_code"].tolist()
+        # 初始建仓：从全市场 Top 中选 n_hold 只，行业分散
+        ranked = pred["ts_code"].tolist()
+        target_codes = _select_diversified(
+            ranked, industry_map, args.n_hold, args.max_per_industry
+        )
         plan["action"] = "init"
         plan["buy"] = [
-            {"ts_code": c, "name": name_map.get(c, ""), "score": float(score_map[c])}
+            {"ts_code": c, "name": name_map.get(c, ""), "industry": industry_map.get(c, ""),
+             "score": float(score_map[c])}
             for c in target_codes
         ]
         plan["sell"] = []
     else:
+        # 调仓：卖最差 k_trade，买入足够数量以达到 n_hold（行业分散）
         ranked = sorted(holdings, key=lambda c: score_map.get(c, -1e9))
         to_sell = ranked[: args.k_trade]
         held = set(holdings)
-        to_buy = (
-            pred[~pred["ts_code"].isin(held)].head(args.k_trade)["ts_code"].tolist()
+        remaining = [c for c in holdings if c not in to_sell]
+
+        # 计算需要买入的数量：目标 n_hold - 卖出后剩余
+        n_buy = max(args.k_trade, args.n_hold - len(remaining))
+        candidates = pred[~pred["ts_code"].isin(held)]["ts_code"].tolist()
+        to_buy = _select_diversified(
+            candidates, industry_map, n_buy, args.max_per_industry,
+            existing_codes=remaining,
         )
+
         plan["action"] = "rebalance"
         plan["sell"] = [
-            {"ts_code": c, "name": name_map.get(c, ""), "score": float(score_map.get(c, 0))}
+            {"ts_code": c, "name": name_map.get(c, ""), "industry": industry_map.get(c, ""),
+             "score": float(score_map.get(c, 0))}
             for c in to_sell
         ]
         plan["buy"] = [
-            {"ts_code": c, "name": name_map.get(c, ""), "score": float(score_map[c])}
+            {"ts_code": c, "name": name_map.get(c, ""), "industry": industry_map.get(c, ""),
+             "score": float(score_map[c])}
             for c in to_buy
         ]
-        remaining = [c for c in holdings if c not in to_sell]
         target_codes = sorted(
             remaining + to_buy,
             key=lambda c: score_map.get(c, -1e9),
@@ -199,14 +250,16 @@ def main() -> None:
         _save_daily_record(plan, trade_date, args.record_dir)
 
     print(f"交易日 {trade_date} 调仓建议 ({plan['action']}):")
+    if args.max_per_industry > 0:
+        print(f"  行业分散约束: 同行业最多 {args.max_per_industry} 只")
     if plan.get("sell"):
         print("\n【卖出】")
         for x in plan["sell"]:
-            print(f"  {x['ts_code']} {x['name']} score={x['score']:.6f}")
+            print(f"  {x['ts_code']} {x['name']} ({x.get('industry','')}) score={x['score']:.6f}")
     if plan.get("buy"):
         print("\n【买入】")
         for x in plan["buy"]:
-            print(f"  {x['ts_code']} {x['name']} score={x['score']:.6f}")
+            print(f"  {x['ts_code']} {x['name']} ({x.get('industry','')}) score={x['score']:.6f}")
     print(f"\n已保存: {args.output}")
 
 

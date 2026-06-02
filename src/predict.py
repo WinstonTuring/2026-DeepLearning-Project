@@ -57,7 +57,8 @@ def _valid_series_at_end(series, end_idx: int) -> bool:
     """用序列内字段判断可否推理，避免对 900 万行 panel 逐股筛选。"""
     if series.is_st[end_idx]:
         return False
-    if np.isnan(series.features[end_idx]).any():
+    # 只拒绝全 NaN 的行（如停牌），允许部分缺失（如 volume_ratio 延迟更新）
+    if np.isnan(series.features[end_idx]).all():
         return False
     return True
 
@@ -95,11 +96,14 @@ def predict_on_date(
         if not _valid_series_at_end(series, end_idx):
             continue
 
-        x = series.features[end_idx - window + 1 : end_idx + 1]
+        x = series.features[end_idx - window + 1 : end_idx + 1].copy()
+        # 对 NaN 特征做 ffill→bfill→0 填充，避免因单个缺失字段丢弃整只股票
         if np.isnan(x).any():
-            continue
+            df_tmp = pd.DataFrame(x)
+            df_tmp = df_tmp.ffill().bfill().fillna(0)
+            x = df_tmp.values
         codes.append(ts_code)
-        windows.append(normalize_window(x.copy()))
+        windows.append(normalize_window(x))
 
     if not windows:
         return pd.DataFrame()
