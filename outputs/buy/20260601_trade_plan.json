@@ -1,0 +1,30 @@
+{
+  "trade_date": 20260601,
+  "n_hold": 10,
+  "k_trade": 2,
+  "action": "rebalance",
+  "sell": [
+    {
+      "ts_code": "003030.SZ",
+      "name": "祖名股份",
+      "score": -0.2352382
+    },
+    {
+      "ts_code": "600062.SH",
+      "name": "华润双鹤",
+      "score": -0.071659215
+    }
+  ],
+  "buy": [
+    {
+      "ts_code": "688132.SH",
+      "name": "邦彦技术",
+      "score": 0.093586095
+    },
+    {
+      "ts_code": "688681.SH",
+      "name": "科汇股份",
+      "score": 0.08077603
+    }
+  ]
+}

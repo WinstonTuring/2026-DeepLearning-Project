@@ -1,0 +1,232 @@
+{
+  "trade_date": 20260603,
+  "n_hold": 15,
+  "k_trade": 5,
+  "max_per_industry": 2,
+  "action": "rebalance",
+  "sell": [
+    {
+      "ts_code": "688231.SH",
+      "name": "隆达股份",
+      "industry": "航空",
+      "score": -0.12949882,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "688611.SH",
+      "name": "杭州柯林",
+      "industry": "电气设备",
+      "score": -0.094996326,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "300403.SZ",
+      "name": "汉宇集团",
+      "industry": "家用电器",
+      "score": -0.09442529,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "300436.SZ",
+      "name": "广生堂",
+      "industry": "化学制药",
+      "score": -0.08526611,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "688068.SH",
+      "name": "热景生物",
+      "industry": "医疗保健",
+      "score": -0.08316912,
+      "action": "全部卖出"
+    }
+  ],
+  "buy": [
+    {
+      "ts_code": "601200.SH",
+      "name": "上海环境",
+      "industry": "环境保护",
+      "score": 0.07092115
+    },
+    {
+      "ts_code": "002482.SZ",
+      "name": "广田集团",
+      "industry": "装修装饰",
+      "score": 0.06737799
+    },
+    {
+      "ts_code": "600820.SH",
+      "name": "隧道股份",
+      "industry": "建筑工程",
+      "score": 0.057497486
+    },
+    {
+      "ts_code": "600566.SH",
+      "name": "济川药业",
+      "industry": "中成药",
+      "score": 0.057481285
+    },
+    {
+      "ts_code": "600529.SH",
+      "name": "山东药玻",
+      "industry": "医疗保健",
+      "score": 0.05725191
+    }
+  ],
+  "full_position": {
+    "account_value": 1000000.0,
+    "weight_mode": "score_weight",
+    "details": [
+      {
+        "ts_code": "601200.SH",
+        "name": "上海环境",
+        "open_price": null,
+        "buy_price": 7.638,
+        "target_shares": 19600,
+        "target_value": 150227.45,
+        "weight": 15.0,
+        "action": "买入19600股（按收盘价估算）"
+      },
+      {
+        "ts_code": "002482.SZ",
+        "name": "广田集团",
+        "open_price": null,
+        "buy_price": 1.501,
+        "target_shares": 97800,
+        "target_value": 146882.22,
+        "weight": 14.7,
+        "action": "买入97800股（按收盘价估算）"
+      },
+      {
+        "ts_code": "600820.SH",
+        "name": "隧道股份",
+        "open_price": null,
+        "buy_price": 5.706,
+        "target_shares": 24100,
+        "target_value": 137553.66,
+        "weight": 13.8,
+        "action": "买入24100股（按收盘价估算）"
+      },
+      {
+        "ts_code": "600566.SH",
+        "name": "济川药业",
+        "open_price": null,
+        "buy_price": 27.618,
+        "target_shares": 4900,
+        "target_value": 137538.36,
+        "weight": 13.8,
+        "action": "买入4900股（按收盘价估算）"
+      },
+      {
+        "ts_code": "600529.SH",
+        "name": "山东药玻",
+        "open_price": null,
+        "buy_price": 19.079,
+        "target_shares": 7100,
+        "target_value": 137321.8,
+        "weight": 13.7,
+        "action": "买入7100股（按收盘价估算）"
+      },
+      {
+        "ts_code": "000837.SZ",
+        "name": "秦川机床",
+        "open_price": null,
+        "buy_price": 11.441,
+        "target_shares": 3700,
+        "target_value": 42830.62,
+        "weight": 4.3,
+        "action": "调仓至3700股（按收盘价估算）"
+      },
+      {
+        "ts_code": "002085.SZ",
+        "name": "万丰奥威",
+        "open_price": null,
+        "buy_price": 11.612,
+        "target_shares": 3400,
+        "target_value": 39714.08,
+        "weight": 4.0,
+        "action": "调仓至3400股（按收盘价估算）"
+      },
+      {
+        "ts_code": "600605.SH",
+        "name": "汇通能源",
+        "open_price": null,
+        "buy_price": 29.029,
+        "target_shares": 1300,
+        "target_value": 39386.98,
+        "weight": 3.9,
+        "action": "调仓至1300股（按收盘价估算）"
+      },
+      {
+        "ts_code": "000555.SZ",
+        "name": "神州信息",
+        "open_price": null,
+        "buy_price": 12.953,
+        "target_shares": 2900,
+        "target_value": 37948.37,
+        "weight": 3.8,
+        "action": "调仓至2900股（按收盘价估算）"
+      },
+      {
+        "ts_code": "603206.SH",
+        "name": "XD嘉环科",
+        "open_price": null,
+        "buy_price": 15.776,
+        "target_shares": 1900,
+        "target_value": 30578.45,
+        "weight": 3.1,
+        "action": "调仓至1900股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300723.SZ",
+        "name": "一品红",
+        "open_price": null,
+        "buy_price": 39.329,
+        "target_shares": 700,
+        "target_value": 27896.01,
+        "weight": 2.8,
+        "action": "调仓至700股（按收盘价估算）"
+      },
+      {
+        "ts_code": "688681.SH",
+        "name": "XD科汇股",
+        "open_price": null,
+        "buy_price": 16.677,
+        "target_shares": 1600,
+        "target_value": 27440.26,
+        "weight": 2.7,
+        "action": "调仓至1600股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300013.SZ",
+        "name": "新宁物流",
+        "open_price": null,
+        "buy_price": 4.575,
+        "target_shares": 4200,
+        "target_value": 19316.96,
+        "weight": 1.9,
+        "action": "调仓至4200股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300007.SZ",
+        "name": "汉威科技",
+        "open_price": null,
+        "buy_price": 41.301,
+        "target_shares": 300,
+        "target_value": 15923.4,
+        "weight": 1.6,
+        "action": "调仓至300股（按收盘价估算）"
+      },
+      {
+        "ts_code": "002931.SZ",
+        "name": "锋龙股份",
+        "open_price": null,
+        "buy_price": 52.653,
+        "target_shares": 100,
+        "target_value": 9441.38,
+        "weight": 0.9,
+        "action": "调仓至100股（按收盘价估算）"
+      }
+    ]
+  }
+}

@@ -238,6 +238,34 @@ def _sell_shares(
     return cash + proceeds - fee, sell_shares
 
 
+def _select_diversified_backtest(
+    ranked_codes: list[str],
+    score_map: dict[str, float],
+    industry_map: dict[str, str] | None,
+    n_select: int,
+    max_per_industry: int,
+    existing_codes: list[str] | None = None,
+) -> list[str]:
+    """回测用的行业分散选股（和 trade_plan 逻辑一致）。"""
+    if max_per_industry <= 0 or not industry_map:
+        return ranked_codes[:n_select]
+    industry_count: dict[str, int] = {}
+    if existing_codes:
+        for c in existing_codes:
+            ind = industry_map.get(c, "未知")
+            industry_count[ind] = industry_count.get(ind, 0) + 1
+    selected: list[str] = []
+    for c in ranked_codes:
+        if len(selected) >= n_select:
+            break
+        ind = industry_map.get(c, "未知")
+        if industry_count.get(ind, 0) >= max_per_industry:
+            continue
+        selected.append(c)
+        industry_count[ind] = industry_count.get(ind, 0) + 1
+    return selected
+
+
 def run_backtest_realistic(
     panel: pd.DataFrame,
     series_map: dict,
@@ -249,6 +277,9 @@ def run_backtest_realistic(
     k_trade: int = DEFAULT_K_TRADE,
     initial_cash: float = INITIAL_CASH,
     costs: BacktestCosts | None = None,
+    score_weight: bool = False,
+    max_per_industry: int = 0,
+    industry_map: dict[str, str] | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     costs = costs or BacktestCosts()
     tables = _build_market_tables(panel)
@@ -296,31 +327,42 @@ def run_backtest_realistic(
         )]
 
         if not positions:
-            target = tradable.head(n_hold)["ts_code"].tolist()
+            # 初始建仓：行业分散
+            target = _select_diversified_backtest(
+                tradable["ts_code"].tolist(), score_map, industry_map,
+                n_hold, max_per_industry,
+            )
         else:
             held = list(positions.keys())
             ranked_held = sorted(held, key=lambda c: score_map.get(c, -1e9))
             to_sell = ranked_held[:k_trade]
-            target_set = set(held) - set(to_sell)
-            candidates = tradable[~tradable["ts_code"].isin(target_set)]
-            to_buy = candidates.head(k_trade)["ts_code"].tolist()
-            target_set.update(to_buy)
-            if len(target_set) > n_hold:
-                target = sorted(
-                    target_set, key=lambda c: score_map.get(c, -1e9), reverse=True
-                )[:n_hold]
-            else:
-                target = list(target_set)
-                need = n_hold - len(target)
-                if need > 0:
-                    extra = candidates[~candidates["ts_code"].isin(target)].head(need)
-                    target.extend(extra["ts_code"].tolist())
+            remaining = [c for c in held if c not in to_sell]
+            candidates = tradable[~tradable["ts_code"].isin(held)]["ts_code"].tolist()
+            n_buy = max(k_trade, n_hold - len(remaining))
+            to_buy = _select_diversified_backtest(
+                candidates, score_map, industry_map,
+                n_buy, max_per_industry, existing_codes=remaining,
+            )
+            target = remaining + to_buy
+            if len(target) > n_hold:
+                target = sorted(target, key=lambda c: score_map.get(c, -1e9), reverse=True)[:n_hold]
 
-        # 目标等权市值（按 exec 日开盘）
+        # 计算每只目标股票的目标金额
         port_val = _portfolio_value(cash, positions, open_px, exec_date)
         if port_val <= 0:
             continue
-        target_value = port_val / max(len(target), 1)
+
+        if score_weight and target:
+            # 按分数加权分配
+            raw_scores = {c: score_map.get(c, 0) for c in target}
+            min_s = min(raw_scores.values())
+            shifted = {c: s - min_s + 0.01 for c, s in raw_scores.items()}
+            total_s = sum(shifted.values())
+            target_values = {c: port_val * v / total_s for c, v in shifted.items()}
+        else:
+            # 等权分配
+            per_val = port_val / max(len(target), 1)
+            target_values = {c: per_val for c in target}
 
         # 先卖：移出 target 的持仓
         for code in list(positions.keys()):
@@ -347,7 +389,7 @@ def run_backtest_realistic(
                 if pos.shares <= 0:
                     del positions[code]
 
-        # 调减 target 内超配（等权再平衡）
+        # 调减 target 内超配（按目标权重再平衡）
         for code in target:
             if code not in positions:
                 continue
@@ -356,7 +398,8 @@ def run_backtest_realistic(
                 continue
             buy_px = px * (1 + costs.slippage)
             cur_val = positions[code].shares * buy_px
-            excess_val = cur_val - target_value
+            tgt_val = target_values.get(code, 0)
+            excess_val = cur_val - tgt_val
             if excess_val <= buy_px * costs.lot_size:
                 continue
             sell_shares = _floor_lot(excess_val / buy_px, costs.lot_size)
@@ -394,7 +437,8 @@ def run_backtest_realistic(
             buy_px = px * (1 + costs.slippage)
             cur_shares = positions[code].shares if code in positions else 0
             cur_val = cur_shares * buy_px
-            delta_val = target_value - cur_val
+            tgt_val = target_values.get(code, 0)
+            delta_val = tgt_val - cur_val
             if delta_val <= buy_px * costs.lot_size:
                 continue
             buy_shares = _floor_lot(delta_val / buy_px, costs.lot_size)

@@ -1,0 +1,262 @@
+{
+  "trade_date": 20260602,
+  "n_hold": 15,
+  "k_trade": 5,
+  "max_per_industry": 2,
+  "action": "rebalance",
+  "sell": [
+    {
+      "ts_code": "601677.SH",
+      "name": "明泰铝业",
+      "industry": "铝",
+      "score": -0.14904337,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "600201.SH",
+      "name": "生物股份",
+      "industry": "农业综合",
+      "score": -0.08063498,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "688132.SH",
+      "name": "邦彦技术",
+      "industry": "通信设备",
+      "score": -0.08018907,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "300351.SZ",
+      "name": "永贵电器",
+      "industry": "运输设备",
+      "score": -0.07063042,
+      "action": "全部卖出"
+    },
+    {
+      "ts_code": "002179.SZ",
+      "name": "中航光电",
+      "industry": "元器件",
+      "score": -0.066903174,
+      "action": "全部卖出"
+    }
+  ],
+  "buy": [
+    {
+      "ts_code": "002085.SZ",
+      "name": "万丰奥威",
+      "industry": "汽车配件",
+      "score": 0.029591462
+    },
+    {
+      "ts_code": "000837.SZ",
+      "name": "秦川机床",
+      "industry": "机床制造",
+      "score": 0.020483067
+    },
+    {
+      "ts_code": "300723.SZ",
+      "name": "一品红",
+      "industry": "化学制药",
+      "score": 0.019867025
+    },
+    {
+      "ts_code": "688068.SH",
+      "name": "热景生物",
+      "industry": "医疗保健",
+      "score": 0.019163394
+    },
+    {
+      "ts_code": "300436.SZ",
+      "name": "广生堂",
+      "industry": "化学制药",
+      "score": 0.012619729
+    },
+    {
+      "ts_code": "002931.SZ",
+      "name": "锋龙股份",
+      "industry": "机械基件",
+      "score": 0.012399633
+    },
+    {
+      "ts_code": "300013.SZ",
+      "name": "新宁物流",
+      "industry": "仓储物流",
+      "score": 0.008764106
+    },
+    {
+      "ts_code": "688611.SH",
+      "name": "杭州柯林",
+      "industry": "电气设备",
+      "score": 0.0047722436
+    },
+    {
+      "ts_code": "000555.SZ",
+      "name": "神州信息",
+      "industry": "软件服务",
+      "score": 0.0019396419
+    },
+    {
+      "ts_code": "600605.SH",
+      "name": "汇通能源",
+      "industry": "房产服务",
+      "score": 0.0019169276
+    }
+  ],
+  "full_position": {
+    "account_value": 1000000.0,
+    "weight_mode": "score_weight",
+    "details": [
+      {
+        "ts_code": "002085.SZ",
+        "name": "万丰奥威",
+        "open_price": null,
+        "buy_price": 11.692,
+        "target_shares": 8900,
+        "target_value": 104775.34,
+        "weight": 10.5,
+        "action": "买入8900股（按收盘价估算）"
+      },
+      {
+        "ts_code": "000837.SZ",
+        "name": "秦川机床",
+        "open_price": null,
+        "buy_price": 11.361,
+        "target_shares": 8400,
+        "target_value": 95493.55,
+        "weight": 9.5,
+        "action": "买入8400股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300723.SZ",
+        "name": "一品红",
+        "open_price": null,
+        "buy_price": 38.599,
+        "target_shares": 2400,
+        "target_value": 94865.78,
+        "weight": 9.5,
+        "action": "买入2400股（按收盘价估算）"
+      },
+      {
+        "ts_code": "688068.SH",
+        "name": "热景生物",
+        "open_price": null,
+        "buy_price": 81.081,
+        "target_shares": 1100,
+        "target_value": 94148.76,
+        "weight": 9.4,
+        "action": "买入1100股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300436.SZ",
+        "name": "广生堂",
+        "open_price": null,
+        "buy_price": 96.466,
+        "target_shares": 900,
+        "target_value": 87480.53,
+        "weight": 8.7,
+        "action": "买入900股（按收盘价估算）"
+      },
+      {
+        "ts_code": "002931.SZ",
+        "name": "锋龙股份",
+        "open_price": null,
+        "buy_price": 52.502,
+        "target_shares": 1600,
+        "target_value": 87256.24,
+        "weight": 8.7,
+        "action": "买入1600股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300013.SZ",
+        "name": "新宁物流",
+        "open_price": null,
+        "buy_price": 4.555,
+        "target_shares": 18300,
+        "target_value": 83551.51,
+        "weight": 8.4,
+        "action": "买入18300股（按收盘价估算）"
+      },
+      {
+        "ts_code": "688611.SH",
+        "name": "杭州柯林",
+        "open_price": null,
+        "buy_price": 75.976,
+        "target_shares": 1000,
+        "target_value": 79483.65,
+        "weight": 7.9,
+        "action": "买入1000股（按收盘价估算）"
+      },
+      {
+        "ts_code": "000555.SZ",
+        "name": "神州信息",
+        "open_price": null,
+        "buy_price": 12.893,
+        "target_shares": 5900,
+        "target_value": 76597.13,
+        "weight": 7.7,
+        "action": "买入5900股（按收盘价估算）"
+      },
+      {
+        "ts_code": "600605.SH",
+        "name": "汇通能源",
+        "open_price": null,
+        "buy_price": 29.239,
+        "target_shares": 2600,
+        "target_value": 76573.98,
+        "weight": 7.7,
+        "action": "买入2600股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300403.SZ",
+        "name": "汉宇集团",
+        "open_price": null,
+        "buy_price": 10.671,
+        "target_shares": 3300,
+        "target_value": 36198.58,
+        "weight": 3.6,
+        "action": "调仓至3300股（按收盘价估算）"
+      },
+      {
+        "ts_code": "688681.SH",
+        "name": "科汇股份",
+        "open_price": null,
+        "buy_price": 16.877,
+        "target_shares": 1600,
+        "target_value": 28282.01,
+        "weight": 2.8,
+        "action": "调仓至1600股（按收盘价估算）"
+      },
+      {
+        "ts_code": "603206.SH",
+        "name": "嘉环科技",
+        "open_price": null,
+        "buy_price": 16.306,
+        "target_shares": 1600,
+        "target_value": 27187.08,
+        "weight": 2.7,
+        "action": "调仓至1600股（按收盘价估算）"
+      },
+      {
+        "ts_code": "300007.SZ",
+        "name": "汉威科技",
+        "open_price": null,
+        "buy_price": 41.742,
+        "target_shares": 400,
+        "target_value": 17915.5,
+        "weight": 1.8,
+        "action": "调仓至400股（按收盘价估算）"
+      },
+      {
+        "ts_code": "688231.SH",
+        "name": "隆达股份",
+        "open_price": null,
+        "buy_price": 44.605,
+        "target_shares": 200,
+        "target_value": 10190.36,
+        "weight": 1.0,
+        "action": "调仓至200股（按收盘价估算）"
+      }
+    ]
+  }
+}

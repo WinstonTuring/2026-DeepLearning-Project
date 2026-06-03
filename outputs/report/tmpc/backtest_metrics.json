@@ -1,0 +1,15 @@
+{
+  "total_return": 0.17258818098346507,
+  "annualized_return": 0.181140419576292,
+  "sharpe_ratio": 0.7357893080992949,
+  "max_drawdown": -0.19538991229623837,
+  "n_days": 241,
+  "final_equity": 1132264.792001256,
+  "backtest_mode": "realistic",
+  "stat_skipped_buy_limit_up": 27,
+  "stat_skipped_sell_limit_down": 0,
+  "stat_skipped_suspended": 0,
+  "stat_skipped_t_plus_one": 0,
+  "backtest_n_days": 242,
+  "feature_profile": "extended"
+}

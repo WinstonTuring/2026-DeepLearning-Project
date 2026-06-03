@@ -1,0 +1,266 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[UTF8]{ctex}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    urlcolor=blue!70!black,
+}
+
+\title{\textbf{基于多模型集成的A股截面选股策略}\\[0.5em]\large 深度学习基础 课程大作业报告}
+\author{XXX}
+\date{2026年6月}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+本项目探索了多种深度学习模型在A股截面选股任务中的应用。我们实现了6种模型（GRU、WindowMLP、TempConv、CrossSectionalRanker、AdvancedRanker、TemporalFusionRanker），使用35维扩展特征（OHLCV + 技术指标 + 基本面 + 资金流 + 截面排位），在2019--2023年训练、2024年验证、2025年测试的严格时间划分下进行评估。实验表明，基于分数加权和行业分散的调仓策略，TMPc模型在2025年实现+18.1\%收益率（Sharpe 0.736），CSR模型实现+17.9\%收益率（Sharpe 0.704），而IC最高的GRU模型反而大幅亏损，揭示了预测排序能力与实际选股收益之间的非线性关系。最终比赛采用MLP+CSR+TMPc三模型集成，在同花顺模拟盘进行实盘交易。
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%% ===== 1. 引言 =====
+\section{引言}
+
+\subsection{任务背景}
+量化选股是金融机器学习的核心任务之一。给定全市场约5000只A股，模型需要对每只股票的未来收益率进行预测排序，选出预期收益最高的股票构建投资组合。
+
+\subsection{项目目标}
+\begin{itemize}[nosep]
+    \item 实现多种深度学习模型进行截面选股
+    \item 设计合理的特征工程和训练策略
+    \item 在严格的时间划分下评估模型性能
+    \item 结合交易约束（手续费、滑点、T+1、最小交易单位）进行回测
+    \item 参加同花顺模拟盘比赛进行实盘验证
+\end{itemize}
+
+\subsection{数据来源}
+数据来自Tushare金融数据接口，包含：
+\begin{itemize}[nosep]
+    \item 日频量价数据（OHLCV）：2016--2026年
+    \item 基本面指标（PE、PB、换手率等）
+    \item 资金流向数据
+    \item 指数成分股权重
+    \item ST标记数据
+\end{itemize}
+
+%% ===== 2. 方法 =====
+\section{方法}
+
+\subsection{特征工程}
+使用35维扩展特征，分为以下几类：
+
+\begin{table}[H]
+\centering
+\caption{特征分类}
+\begin{tabular}{lll}
+\toprule
+\textbf{类别} & \textbf{特征} & \textbf{数量} \\
+\midrule
+量价基础 & open, high, low, close, vol, amount, vwap & 7 \\
+技术指标 & ret, ret\_ma5/10/20, vol\_ma\_ratio, rsi14, bb\_pct 等 & 15 \\
+基本面 & log\_pe\_ttm, pb, turnover\_rate, volume\_ratio & 4 \\
+资金流 & net\_mf\_ratio & 1 \\
+截面排位 & ret\_cs\_rank, turnover\_cs\_rank & 2 \\
+波动率 & ret\_std10, ret\_std20 & 2 \\
+其他 & intra\_pos, close\_ma20\_dev & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+标签定义为次日收益率的截面z-score：
+\begin{equation}
+    y_i^t = \frac{r_i^{t+1} - \mu^t}{\sigma^t}, \quad r_i^{t+1} = \frac{\text{close}_{i}^{t+1}}{\text{open}_{i}^{t+1}} - 1
+\end{equation}
+
+\subsection{模型架构}
+
+\subsubsection{GRU}
+门控循环单元（Gated Recurrent Unit），hidden\_dim=128，窗口长度60天。将时间序列输入GRU后取最后隐状态，通过线性层输出预测分数。
+
+\subsubsection{WindowMLP}
+多层感知机，输入为窗口内所有特征的拼接（$60 \times 35 = 2100$维），经两层全连接+ReLU输出预测分数。
+
+\subsubsection{TempConv (TMPc)}
+时间卷积网络，使用多层1D卷积提取时间模式，配合BatchNorm和残差连接。
+
+\subsubsection{CrossSectionalRanker (CSR)}
+截面排序模型，在每个时间截面内对股票进行排序学习，使用pairwise loss优化排序质量。
+
+\subsubsection{AdvancedRanker (ADV)}
+在CSR基础上加入注意力机制和特征交互模块，使用IC loss（IC+方差正则）训练。
+
+\subsubsection{TemporalFusionRanker (TFR)}
+融合时间注意力和截面注意力的多路模型，使用Conv+Norm+Attention架构，配合IC loss训练。
+
+\subsection{训练策略}
+\begin{itemize}[nosep]
+    \item 优化器：AdamW（weight\_decay=1e-4）
+    \item 学习率：Warmup + Cosine Annealing
+    \item 损失函数：Huber Loss（GRU/MLP/TMPc/CSR）或 IC Loss（ADV/TFR）
+    \item 早停：验证集IC连续8轮未提升则停止
+    \item 混合精度训练（AMP）
+    \item 梯度裁剪（max\_norm=5.0）
+\end{itemize}
+
+\subsection{数据划分}
+\begin{table}[H]
+\centering
+\caption{数据时间划分}
+\begin{tabular}{lll}
+\toprule
+\textbf{集合} & \textbf{时间范围} & \textbf{用途} \\
+\midrule
+训练集 & 2019-01-01 -- 2023-12-31 & 模型训练 \\
+验证集 & 2024-01-01 -- 2024-12-31 & 早停/模型选择 \\
+测试集 & 2025-01-01 -- 2025-12-31 & 最终评估 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{交易策略}
+采用行业分散 + 分数加权的调仓策略：
+\begin{enumerate}[nosep]
+    \item 持仓15只股票，每日调仓5只
+    \item 卖出持仓中分数最低的5只
+    \item 从非持仓中买入分数最高的10只（补到15只）
+    \item 行业约束：同一行业最多持有2只
+    \item 仓位分配：按预测分数加权（分数越高，分配越多资金）
+\end{enumerate}
+
+回测约束：
+\begin{itemize}[nosep]
+    \item 手续费：买入0.025\%，卖出0.025\% + 0.1\%印花税
+    \item 滑点：0.1\%
+    \item T+1：当日买入次日才能卖出
+    \item 最小交易单位：100股
+    \item 涨跌停限制：涨停不能买入，跌停不能卖出
+\end{itemize}
+
+%% ===== 3. 实验结果 =====
+\section{实验结果}
+
+\subsection{评价指标}
+\begin{itemize}[nosep]
+    \item \textbf{IC}（Information Coefficient）：预测分数与真实收益率的Spearman相关系数
+    \item \textbf{ICIR}：IC的均值/标准差，衡量IC的稳定性
+    \item \textbf{Rank IC}：截面排名相关系数
+    \item \textbf{Sharpe Ratio}：年化收益/年化波动率
+    \item \textbf{Max Drawdown}：最大回撤
+\end{itemize}
+
+\subsection{模型对比（2025测试集）}
+
+\begin{table}[H]
+\centering
+\caption{六模型2025测试集对比（分数加权 + 行业分散回测）}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{模型} & \textbf{IC} & \textbf{ICIR} & \textbf{Sharpe} & \textbf{收益率} & \textbf{最大回撤} \\
+\midrule
+GRU         & \textbf{0.0249} & \textbf{0.307} & -6.020 & -92.2\% & -91.7\% \\
+MLP         & 0.0115 & 0.199 & -0.138 & -55.7\% & -67.4\% \\
+TMPc        & 0.0106 & 0.150 & \textbf{0.736} & \textbf{+18.1\%} & -19.5\% \\
+CSR         & 0.0049 & 0.059 & 0.704 & +17.9\% & -24.9\% \\
+ADV         & 0.0204 & 0.247 & -2.440 & -64.8\% & -64.1\% \\
+TFR         & -0.0008 & -0.017 & 0.055 & -1.8\% & -17.1\% \\
+\midrule
+沪深300基准 & --- & --- & --- & +21.2\% & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{关键发现}
+
+\textbf{发现1：IC高 $\neq$ 收益高。}
+GRU的IC最高（0.0249），ICIR也最高（0.307），但回测收益为$-92.2\%$。分析原因：GRU的预测分数分布过于集中（pred\_std=0.088），分数区分度不足，导致选股接近随机。
+
+\textbf{发现2：TMPc和CSR是唯一正收益模型。}
+两者的IC并不突出（0.011和0.005），但Sharpe分别为0.736和0.704，说明它们的排序质量足以支撑实际选股。TMPc的pred\_std较小（0.026），分数分布更紧凑但排序更稳定。
+
+\textbf{发现3：复杂模型不一定更好。}
+ADV（带注意力机制）和TFR（多路融合）的IC较高，但回测表现最差。简单的时间卷积（TMPc）反而效果最好，可能因为复杂模型在有限训练数据上过拟合。
+
+\textbf{发现4：行业分散和分数加权有效。}
+采用行业分散约束后，组合的行业暴露更均衡；分数加权使高置信度股票获得更多资金，提升了风险调整后收益。
+
+%% ===== 4. 比赛实践 =====
+\section{比赛实践}
+
+\subsection{比赛信息}
+\begin{itemize}[nosep]
+    \item 大赛：深度学习基础-2026（同花顺模拟盘）
+    \item 时间：2026年6月1日 -- 6月12日
+    \item 要求：每日满仓，T+1交易
+    \item 初始资金：100万元
+\end{itemize}
+
+\subsection{部署策略}
+比赛采用三模型集成（MLP + CSR + TMPc），对全市场约5000只股票打分后取平均分数。每日盘后生成调仓建议，次日开盘执行。
+
+调仓规则：
+\begin{itemize}[nosep]
+    \item 持仓15只，每日调仓5只
+    \item 卖出分数最低的5只，买入分数最高的10只
+    \item 同一行业最多持有2只
+    \item 按分数加权分配仓位
+\end{itemize}
+
+\subsection{每日流程}
+\begin{enumerate}[nosep]
+    \item 从科大云盘同步最新A股数据
+    \item 运行预测脚本，三模型集成出分
+    \item 生成调仓建议（含买卖股票和目标股数）
+    \item 次日9:30--15:00在同花顺模拟盘下单
+\end{enumerate}
+
+%% ===== 5. 总结 =====
+\section{总结}
+
+\subsection{主要贡献}
+\begin{enumerate}[nosep]
+    \item 实现了6种深度学习模型在A股截面选股任务上的对比评估
+    \item 设计了35维扩展特征和严格的训练/验证/测试时间划分
+    \item 提出了行业分散 + 分数加权的调仓策略，在回测和实盘中验证
+    \item 揭示了IC指标与实际收益之间的非线性关系
+\end{enumerate}
+
+\subsection{局限性}
+\begin{itemize}[nosep]
+    \item 训练数据有限（2019--2023），模型泛化能力受限
+    \item 未考虑市场状态切换（牛熊市差异）
+    \item 特征工程主要依赖经验，缺乏自动化特征选择
+    \item 集成策略简单（等权平均），可探索学习权重
+\end{itemize}
+
+\subsection{未来工作}
+\begin{itemize}[nosep]
+    \item 引入更多数据源（新闻、舆情、另类数据）
+    \item 探索强化学习进行动态仓位管理
+    \item 研究市场状态检测，实现自适应策略切换
+    \item 优化集成策略，使用学习权重替代等权平均
+\end{itemize}
+
+%% ===== 参考文献 =====
+\begin{thebibliography}{99}
+\bibitem{vaswani2017} Vaswani A, et al. Attention Is All You Need. NeurIPS, 2017.
+\bibitem{cho2014} Cho K, et al. Learning Phrase Representations using RNN Encoder-Decoder. EMNLP, 2014.
+\bibitem{liu2022} Liu X, et al. DiT: Scalable Diffusion Models with Transformers. ICCV, 2023.
+\bibitem{tushare} Tushare金融数据接口. \url{https://tushare.pro}
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,145 @@
+{
+  "trade_date": 20260529,
+  "n_hold": 10,
+  "k_trade": 2,
+  "action": "init",
+  "buy": [
+    {
+      "ts_code": "300403.SZ",
+      "name": "汉宇集团",
+      "score": 0.0018037508
+    },
+    {
+      "ts_code": "600201.SH",
+      "name": "生物股份",
+      "score": -0.012736793
+    },
+    {
+      "ts_code": "300007.SZ",
+      "name": "汉威科技",
+      "score": -0.016012758
+    },
+    {
+      "ts_code": "300351.SZ",
+      "name": "永贵电器",
+      "score": -0.017038742
+    },
+    {
+      "ts_code": "603206.SH",
+      "name": "嘉环科技",
+      "score": -0.017092625
+    },
+    {
+      "ts_code": "688231.SH",
+      "name": "隆达股份",
+      "score": -0.017297352
+    },
+    {
+      "ts_code": "002179.SZ",
+      "name": "中航光电",
+      "score": -0.017403422
+    },
+    {
+      "ts_code": "601677.SH",
+      "name": "明泰铝业",
+      "score": -0.018646935
+    },
+    {
+      "ts_code": "600062.SH",
+      "name": "华润双鹤",
+      "score": -0.019516334
+    },
+    {
+      "ts_code": "003030.SZ",
+      "name": "祖名股份",
+      "score": -0.022010202
+    }
+  ],
+  "sell": [],
+  "full_position": {
+    "account_value": 1000000.0,
+    "per_stock_value": 100000.0,
+    "details": [
+      {
+        "ts_code": "300403.SZ",
+        "name": "汉宇集团",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "600201.SH",
+        "name": "生物股份",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "300007.SZ",
+        "name": "汉威科技",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "300351.SZ",
+        "name": "永贵电器",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "603206.SH",
+        "name": "嘉环科技",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "688231.SH",
+        "name": "隆达股份",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "002179.SZ",
+        "name": "中航光电",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "601677.SH",
+        "name": "明泰铝业",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "600062.SH",
+        "name": "华润双鹤",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      },
+      {
+        "ts_code": "003030.SZ",
+        "name": "祖名股份",
+        "open_price": null,
+        "target_shares": 0,
+        "target_value": 100000.0,
+        "action": "暂无开盘价，请按市价约10万/只买入"
+      }
+    ]
+  }
+}

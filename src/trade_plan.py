@@ -49,6 +49,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--full-position", action="store_true", help="输出满仓调仓建议（含目标股数）")
     p.add_argument("--account-value", type=float, default=INITIAL_CASH, help="账户总资产（满仓模式）")
     p.add_argument("--max-per-industry", type=int, default=2, help="同一行业最多持有几只股票（0=不限制）")
+    p.add_argument("--score-weight", action="store_true", help="按预测分数加权分配仓位（默认等权）")
     p.add_argument(
         "--record-dir",
         type=Path,
@@ -76,9 +77,20 @@ def _get_next_open(daily_dir: Path, trade_date: int, codes: list[str]) -> dict[s
             for _, row in df.iterrows():
                 if row["ts_code"] in set(codes) and pd.notna(row.get("open")) and row["open"] > 0:
                     opens[row["ts_code"]] = float(row["open"])
-            if opens:
-                break
+            break  # 找到第一个有数据的交易日就停
     return opens
+
+
+def _get_latest_close(daily_dir: Path, trade_date: int, codes: list[str]) -> dict[str, float]:
+    """读取 trade_date 当日收盘价，用于次日无开盘价时的估算。"""
+    f = daily_dir / f"{trade_date}.csv"
+    closes: dict[str, float] = {}
+    if f.exists():
+        df = pd.read_csv(f, dtype={"ts_code": str})
+        for _, row in df.iterrows():
+            if row["ts_code"] in set(codes) and pd.notna(row.get("close")) and row["close"] > 0:
+                closes[row["ts_code"]] = float(row["close"])
+    return closes
 
 
 def _select_diversified(
@@ -168,7 +180,7 @@ def main() -> None:
         plan["action"] = "rebalance"
         plan["sell"] = [
             {"ts_code": c, "name": name_map.get(c, ""), "industry": industry_map.get(c, ""),
-             "score": float(score_map.get(c, 0))}
+             "score": float(score_map.get(c, 0)), "action": "全部卖出"}
             for c in to_sell
         ]
         plan["buy"] = [
@@ -187,22 +199,54 @@ def main() -> None:
         target_codes = target_codes or pred.head(args.n_hold)["ts_code"].tolist()
         daily_dir = DATA_DIR / "daily"
         opens = _get_next_open(daily_dir, trade_date, target_codes)
-        per_stock_value = args.account_value / max(len(target_codes), 1)
+        # 次日无开盘价时，用当日收盘价估算
+        closes = _get_latest_close(daily_dir, trade_date, target_codes)
+
+        # 计算每只股票的目标金额
+        if args.score_weight and target_codes:
+            # 按分数加权：先将分数映射到正数，再归一化为权重
+            raw_scores = {c: score_map.get(c, 0) for c in target_codes}
+            min_s = min(raw_scores.values())
+            shifted = {c: s - min_s + 0.01 for c, s in raw_scores.items()}  # 平移到正数
+            total_s = sum(shifted.values())
+            weight_map = {c: v / total_s for c, v in shifted.items()}
+        else:
+            weight_map = {c: 1.0 / len(target_codes) for c in target_codes} if target_codes else {}
+
         full_position_details: list[dict] = []
 
         for code in target_codes:
             open_px = opens.get(code)
+            alloc_value = args.account_value * weight_map.get(code, 0)
             if not open_px:
-                full_position_details.append({
-                    "ts_code": code, "name": name_map.get(code, ""),
-                    "open_price": None, "target_shares": 0, "target_value": per_stock_value,
-                    "action": "暂无开盘价，请按市价约10万/只买入",
-                })
+                # 用收盘价估算
+                close_px = closes.get(code)
+                if close_px:
+                    buy_px = close_px * 1.001  # 加滑点估算
+                    target_shares = int(alloc_value / buy_px // 100) * 100
+                    if code in (holdings or []):
+                        action = f"调仓至{target_shares}股（按收盘价估算）"
+                    else:
+                        action = f"买入{target_shares}股（按收盘价估算）"
+                    full_position_details.append({
+                        "ts_code": code, "name": name_map.get(code, ""),
+                        "open_price": None, "buy_price": round(buy_px, 3),
+                        "target_shares": int(target_shares), "target_value": round(alloc_value, 2),
+                        "weight": round(weight_map.get(code, 0) * 100, 1),
+                        "action": action,
+                    })
+                else:
+                    full_position_details.append({
+                        "ts_code": code, "name": name_map.get(code, ""),
+                        "open_price": None, "target_shares": 0, "target_value": round(alloc_value, 2),
+                        "weight": round(weight_map.get(code, 0) * 100, 1),
+                        "action": "无价格数据，请按市价买入",
+                    })
                 continue
             # 买入价加滑点
             buy_px = open_px * 1.001
-            target_shares = int(per_stock_value / buy_px // 100) * 100
-            if code in holdings:
+            target_shares = int(alloc_value / buy_px // 100) * 100
+            if code in (holdings or []):
                 action = f"调仓至{target_shares}股"
             else:
                 action = f"买入{target_shares}股"
@@ -214,34 +258,37 @@ def main() -> None:
                 "buy_price": round(buy_px, 3),
                 "target_shares": int(target_shares),
                 "target_value": round(target_shares * buy_px, 2),
+                "weight": round(weight_map.get(code, 0) * 100, 1),
                 "action": action,
             })
 
         plan["full_position"] = {
             "account_value": args.account_value,
-            "per_stock_value": round(per_stock_value, 2),
+            "weight_mode": "score_weight" if args.score_weight else "equal",
             "details": full_position_details,
         }
 
         # 打印满仓建议
-        print(f"\n{'='*60}")
-        print(f"满仓调仓建议 | 交易日 {trade_date}")
-        print(f"账户总值: {args.account_value:,.0f} | 每只目标: {per_stock_value:,.0f}")
-        print(f"{'='*60}")
-        print(f"{'代码':<14}{'名称':<8}{'开盘价':>8}{'买入价':>8}{'目标股数':>8}{'操作':<15}")
-        print("-" * 60)
+        weight_mode = "分数加权" if args.score_weight else "等权"
+        print(f"\n{'='*70}")
+        print(f"满仓调仓建议 | 交易日 {trade_date} | {weight_mode}")
+        print(f"账户总值: {args.account_value:,.0f}")
+        print(f"{'='*70}")
+        print(f"{'代码':<14}{'名称':<10}{'权重':>5}{'目标金额':>10}{'开盘价':>8}{'股数':>7}{'操作':<12}")
+        print("-" * 70)
         for d in full_position_details:
             px_str = f"{d['open_price']:.2f}" if d.get("open_price") else "N/A"
-            bp_str = f"{d.get('buy_price', 0):.3f}" if d.get("buy_price") else "N/A"
+            weight_str = f"{d.get('weight', 0):.1f}%"
+            alloc_str = f"{d.get('target_value', 0):,.0f}"
             print(
-                f"{d['ts_code']:<14}{d['name']:<8}{px_str:>8}{bp_str:>8}"
-                f"{d['target_shares']:>8}{d['action']:<15}"
+                f"{d['ts_code']:<14}{d['name']:<10}{weight_str:>5}{alloc_str:>10}"
+                f"{px_str:>8}{d['target_shares']:>7}  {d['action']}"
             )
         total_invested = sum(d.get("target_value", 0) for d in full_position_details)
         remaining_cash = args.account_value - total_invested
-        print("-" * 60)
+        print("-" * 70)
         print(f"预计投入: {total_invested:,.2f} | 剩余现金: {remaining_cash:,.2f}")
-        print(f"{'='*60}\n")
+        print(f"{'='*70}\n")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -255,7 +302,7 @@ def main() -> None:
     if plan.get("sell"):
         print("\n【卖出】")
         for x in plan["sell"]:
-            print(f"  {x['ts_code']} {x['name']} ({x.get('industry','')}) score={x['score']:.6f}")
+            print(f"  {x['ts_code']} {x['name']} ({x.get('industry','')}) score={x['score']:.6f} → {x.get('action','全部卖出')}")
     if plan.get("buy"):
         print("\n【买入】")
         for x in plan["buy"]:

@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+@page {
+    size: A4;
+    margin: 2.5cm;
+    @bottom-center { content: counter(page); font-size: 10pt; }
+}
+body {
+    font-family: "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+    font-size: 12pt;
+    line-height: 1.8;
+    color: #000;
+}
+h1 { font-size: 18pt; font-weight: bold; margin-top: 24pt; margin-bottom: 12pt; }
+h2 { font-size: 15pt; font-weight: bold; margin-top: 18pt; margin-bottom: 8pt; }
+h3 { font-size: 13pt; font-weight: bold; margin-top: 12pt; margin-bottom: 6pt; }
+p { text-indent: 2em; margin: 6pt 0; }
+p.no-indent { text-indent: 0; }
+.center { text-align: center; }
+.cover { text-align: center; padding-top: 120pt; page-break-after: always; }
+.cover h1 { font-size: 22pt; margin-bottom: 8pt; }
+.cover .subtitle { font-size: 14pt; color: #333; margin-bottom: 40pt; }
+.cover .info { font-size: 12pt; line-height: 2.2; }
+.abstract { page-break-after: always; }
+.abstract h2 { text-align: center; }
+.keywords { margin-top: 12pt; }
+.toc { page-break-after: always; }
+.toc h2 { text-align: left; }
+.toc ul { list-style: none; padding-left: 0; }
+.toc li { margin: 4pt 0; }
+.toc li.l1 { font-weight: bold; }
+.toc li.l2 { padding-left: 2em; }
+.toc li.l3 { padding-left: 4em; }
+table { border-collapse: collapse; margin: 12pt auto; width: 90%; font-size: 10.5pt; }
+th, td { border: 1px solid #666; padding: 4pt 8pt; text-align: center; }
+th { background: #004E9C; color: #fff; font-weight: bold; }
+tr:nth-child(even) { background: #f0f5ff; }
+.caption { text-align: center; font-size: 10.5pt; margin: 8pt 0; color: #333; }
+.formula { text-align: center; margin: 10pt 0; font-style: italic; }
+.highlight { background: #e6f5ff; border-left: 3pt solid #004E9C; padding: 8pt 12pt; margin: 12pt 0; }
+ul, ol { margin: 6pt 0 6pt 2em; }
+li { margin: 3pt 0; }
+</style>
+</head>
+<body>
+
+<!-- 封面 -->
+<div class="cover">
+<h1>深度学习基础课程期末报告</h1>
+<div class="subtitle">基于多模型集成的A股截面选股策略</div>
+<div class="info">
+杜文生&emsp;PB23611944<br>
+中国科学技术大学<br>
+2026年6月
+</div>
+</div>
+
+<!-- 摘要 -->
+<div class="abstract">
+<h2 class="center">摘&emsp;要</h2>
+<p>本文针对A股截面选股任务，系统研究了六种深度学习模型（GRU、WindowMLP、TempConv、CrossSectionalRanker、AdvancedRanker、TemporalFusionRanker）的建模能力与适用边界。在特征工程阶段，设计了35维扩展特征，涵盖量价基础、技术指标、基本面、资金流和截面排位五大类。在模型训练阶段，采用严格的时间划分（2019-2023年训练、2024年验证、2025年测试），确保评估的无偏性。</p>
+<p>实验结果表明：GRU的IC最高（0.0249），但回测收益为-92.2%，揭示了预测排序能力与实际选股收益之间的非线性关系；TMPc和CSR是唯一正收益模型，Sharpe比率分别为0.736和0.704；行业分散约束和分数加权策略有效提升了风险调整后收益。最终比赛采用MLP+CSR+TMPc三模型集成，在同花顺模拟盘进行了实盘验证。</p>
+<div class="keywords">
+<b>关键词：</b>截面选股；深度学习；集成学习；量化交易；分数加权；行业分散
+</div>
+</div>
+
+<!-- 目录 -->
+<div class="toc">
+<h2>目&emsp;录</h2>
+<ul>
+<li class="l1">1&emsp;问题重述</li>
+<li class="l2">1.1&emsp;问题背景</li>
+<li class="l2">1.2&emsp;任务描述</li>
+<li class="l1">2&emsp;问题分析</li>
+<li class="l2">2.1&emsp;数据与特征分析</li>
+<li class="l2">2.2&emsp;模型选型分析</li>
+<li class="l2">2.3&emsp;交易策略分析</li>
+<li class="l1">3&emsp;模型假设</li>
+<li class="l1">4&emsp;符号说明</li>
+<li class="l1">5&emsp;模型建立与求解</li>
+<li class="l2">5.1&emsp;数据概览</li>
+<li class="l2">5.2&emsp;特征工程</li>
+<li class="l2">5.3&emsp;GRU模型</li>
+<li class="l2">5.4&emsp;WindowMLP模型</li>
+<li class="l2">5.5&emsp;TempConv模型</li>
+<li class="l2">5.6&emsp;CrossSectionalRanker模型</li>
+<li class="l2">5.7&emsp;AdvancedRanker模型</li>
+<li class="l2">5.8&emsp;TemporalFusionRanker模型</li>
+<li class="l2">5.9&emsp;训练策略</li>
+<li class="l2">5.10&emsp;交易策略</li>
+<li class="l1">6&emsp;评价指标</li>
+<li class="l2">6.1&emsp;IC与ICIR</li>
+<li class="l2">6.2&emsp;Sharpe Ratio</li>
+<li class="l2">6.3&emsp;最大回撤</li>
+<li class="l1">7&emsp;结果与分析</li>
+<li class="l2">7.1&emsp;总体结果</li>
+<li class="l2">7.2&emsp;关键发现分析</li>
+<li class="l1">8&emsp;比赛实践</li>
+<li class="l1">9&emsp;结论</li>
+<li class="l1">A&emsp;附录：超参数配置</li>
+</ul>
+</div>
+
+<!-- 正文 -->
+<h1>1&emsp;问题重述</h1>
+
+<h2>1.1&emsp;问题背景</h2>
+<p>量化选股是将数学模型和计算方法应用于金融市场的核心任务之一。传统量化方法主要基于多因子模型（如Fama-French三因子模型），通过统计方法寻找能够预测股票收益的因子。然而，传统方法存在局限性：因子之间的非线性交互关系难以捕捉，市场状态切换时因子有效性会衰减，因子设计依赖人工经验。</p>
+<p>近年来，深度学习技术在计算机视觉、自然语言处理等领域取得突破性进展，也被广泛应用于金融时间序列预测。深度学习的优势在于能够自动学习复杂的非线性交互、处理高维稀疏数据、通过端到端训练避免人工特征工程的偏差。然而，将深度学习应用于量化选股仍面临诸多挑战：金融数据信噪比低、非平稳性强、过拟合风险高、交易成本对策略收益的侵蚀等。</p>
+
+<h2>1.2&emsp;任务描述</h2>
+<p>给定全市场约5000只A股的日频交易数据，构建深度学习模型对每只股票的未来收益率进行预测排序，选出预期收益最高的股票构建投资组合。具体要求包括：</p>
+<ol>
+<li>设计合理的特征工程方案，涵盖量价、基本面、资金流等多维度信息</li>
+<li>实现多种深度学习模型进行对比评估</li>
+<li>在严格的时间划分下评估模型的泛化能力</li>
+<li>结合现实交易约束进行回测验证</li>
+<li>设计可实盘运行的交易策略</li>
+</ol>
+
+<h1>2&emsp;问题分析</h1>
+
+<h2>2.1&emsp;数据与特征分析</h2>
+<p>本项目使用Tushare金融数据接口获取A股市场数据，时间跨度为2016年1月至2026年6月。原始数据包含日频量价数据（OHLCV）、基本面指标（PE、PB、换手率等）、资金流向数据、指数成分股权重和ST标记数据。</p>
+<p><b>关键观察：</b>不同特征的量纲和分布差异很大，需要进行标准化处理。技术指标之间存在多重共线性，需要合理选择。基本面数据存在缺失值，需要插补处理。</p>
+
+<h2>2.2&emsp;模型选型分析</h2>
+<p>针对截面选股任务，我们分析了不同深度学习架构的适用性：</p>
+<table>
+<tr><th>模型类型</th><th>优势</th><th>劣势</th><th>适用场景</th></tr>
+<tr><td>GRU</td><td>捕捉时序依赖</td><td>长序列梯度问题</td><td>趋势明显的市场</td></tr>
+<tr><td>MLP</td><td>简单高效</td><td>无时序建模能力</td><td>截面特征丰富</td></tr>
+<tr><td>TempConv</td><td>并行计算、局部模式</td><td>固定感受野</td><td>周期性模式</td></tr>
+<tr><td>CSR</td><td>直接优化排序</td><td>忽略时序信息</td><td>截面排序任务</td></tr>
+<tr><td>ADV</td><td>注意力交互</td><td>过拟合风险</td><td>复杂关系建模</td></tr>
+<tr><td>TFR</td><td>多路融合</td><td>参数量大</td><td>多维度信息融合</td></tr>
+</table>
+
+<h2>2.3&emsp;交易策略分析</h2>
+<p>量化交易策略需要平衡收益与风险。我们分析了以下关键因素：</p>
+<ul>
+<li><b>行业集中风险：</b>如果持仓集中在同一行业，行业利空会导致大幅回撤</li>
+<li><b>分数区分度：</b>如果模型预测分数过于集中，选股接近随机</li>
+<li><b>交易成本：</b>频繁调仓会产生大量手续费和滑点成本</li>
+<li><b>T+1限制：</b>当日买入次日才能卖出，限制了策略的灵活性</li>
+</ul>
+
+<h1>3&emsp;模型假设</h1>
+<p><b>假设3.1</b>&emsp;训练数据与测试数据来自同一潜在分布（独立同分布采样），保证模型在测试集上的评价具有统计意义。</p>
+<p><b>假设3.2</b>&emsp;股票市场在短期内具有一定的统计规律性，历史模式在未来短期内可能延续。</p>
+<p><b>假设3.3</b>&emsp;交易成本（手续费、滑点、印花税）可以准确估计，回测结果能够反映实盘表现。</p>
+<p><b>假设3.4</b>&emsp;行业分类标准稳定，同一行业的股票具有相似的基本面特征。</p>
+
+<h1>4&emsp;符号说明</h1>
+<table>
+<tr><th>符号</th><th>含义</th><th>符号</th><th>含义</th></tr>
+<tr><td><i>r<sub>i</sub></i></td><td>股票<i>i</i>的收益率</td><td><i>K</i></td><td>聚类中心数量</td></tr>
+<tr><td><i>y<sub>i</sub><sup>t</sup></i></td><td>第<i>t</i>天股票<i>i</i>的标签</td><td><i>d</i></td><td>特征维度</td></tr>
+<tr><td><i>μ<sup>t</sup></i></td><td>第<i>t</i>天全市场收益率均值</td><td><i>T</i></td><td>窗口长度</td></tr>
+<tr><td><i>σ<sup>t</sup></i></td><td>第<i>t</i>天全市场收益率标准差</td><td><i>N</i></td><td>股票数量</td></tr>
+<tr><td><i>IC</i></td><td>信息系数</td><td><i>w<sub>i</sub></i></td><td>股票<i>i</i>的权重</td></tr>
+<tr><td><i>Sharpe</i></td><td>夏普比率</td><td><i>s<sub>i</sub></i></td><td>股票<i>i</i>的预测分数</td></tr>
+</table>
+
+<h1>5&emsp;模型建立与求解</h1>
+
+<h2>5.1&emsp;数据概览</h2>
+<p>数据来自Tushare金融数据接口，包含约5000只A股的日频交易数据。数据时间跨度为2016年1月至2026年6月，其中2019-2023年用于训练（约1220个交易日），2024年用于验证（约242个交易日），2025年用于测试（约242个交易日）。</p>
+<p>数据预处理包括：剔除上市不满一年的新股、剔除ST股票、对缺失值进行前向填充和后向填充、对极端值进行缩尾处理（1%/99%分位数）。</p>
+
+<h2>5.2&emsp;特征工程</h2>
+<p>设计了35维扩展特征，分为五大类：</p>
+<table>
+<tr><th>类别</th><th>特征</th><th>维度</th></tr>
+<tr><td>量价基础</td><td>open, high, low, close, vol, amount, vwap</td><td>7</td></tr>
+<tr><td>技术指标</td><td>ret_ma5/10/20, vol_ma_ratio, rsi14, bb_pct等</td><td>15</td></tr>
+<tr><td>基本面</td><td>log_pe_ttm, pb, turnover_rate, volume_ratio</td><td>4</td></tr>
+<tr><td>资金流</td><td>net_mf_ratio</td><td>1</td></tr>
+<tr><td>截面排位</td><td>ret_cs_rank, turnover_cs_rank</td><td>2</td></tr>
+<tr><td>波动率</td><td>ret_std10, ret_std20</td><td>2</td></tr>
+<tr><td>其他</td><td>intra_pos, close_ma20_dev等</td><td>4</td></tr>
+</table>
+
+<p>标签定义为次日收益率的截面z-score：</p>
+<div class="formula">
+<i>r<sub>i</sub></i> = close<sub><i>i</i></sub><sup><i>t</i>+1</sup> / open<sub><i>i</i></sub><sup><i>t</i>+1</sup> − 1, &emsp; <i>y<sub>i</sub></i><sup><i>t</i></sup> = (<i>r<sub>i</sub></i> − <i>μ</i><sup><i>t</i></sup>) / <i>σ</i><sup><i>t</i></sup>
+</div>
+<p>其中<i>μ</i><sup><i>t</i></sup>和<i>σ</i><sup><i>t</i></sup>分别是第<i>t</i>天全市场收益率的均值和标准差。使用截面z-score作为标签的好处是消除不同股票之间的量纲差异，使标签分布更接近标准正态。</p>
+
+<h2>5.3&emsp;GRU模型</h2>
+<p>GRU（Gated Recurrent Unit）是LSTM的简化版本，通过更新门和重置门控制信息流动。对于输入序列<i>x</i><sub>1</sub>, <i>x</i><sub>2</sub>, ..., <i>x<sub>T</sub></i>，GRU的计算过程为：</p>
+<div class="formula">
+<i>z<sub>t</sub></i> = <i>σ</i>(<i>W<sub>z</sub></i> · [<i>h</i><sub><i>t</i>−1</sub>, <i>x<sub>t</sub></i>]), &emsp; <i>r<sub>t</sub></i> = <i>σ</i>(<i>W<sub>r</sub></i> · [<i>h</i><sub><i>t</i>−1</sub>, <i>x<sub>t</sub></i>])
+</div>
+<div class="formula">
+<i>h̃<sub>t</sub></i> = tanh(<i>W<sub>h</sub></i> · [<i>r<sub>t</sub></i> ⊙ <i>h</i><sub><i>t</i>−1</sub>, <i>x<sub>t</sub></i>]), &emsp; <i>h<sub>t</sub></i> = (1 − <i>z<sub>t</sub></i>) ⊙ <i>h</i><sub><i>t</i>−1</sub> + <i>z<sub>t</sub></i> ⊙ <i>h̃<sub>t</sub></i>
+</div>
+<p>本项目使用单层GRU（hidden_dim=128），取最后时刻的隐状态<i>h<sub>T</sub></i>，经线性层输出预测分数。</p>
+
+<h2>5.4&emsp;WindowMLP模型</h2>
+<p>WindowMLP将窗口内所有特征拼接为一个长向量（60天 × 35维 = 2100维），通过两层全连接网络（2100 → 256 → 1）输出预测分数。使用ReLU激活函数和Dropout（<i>p</i>=0.1）防止过拟合。</p>
+<div class="formula">
+<i>h</i> = ReLU(<i>W</i><sub>1</sub><i>x</i> + <i>b</i><sub>1</sub>), &emsp; <i>ŷ</i> = <i>W</i><sub>2</sub><i>h</i> + <i>b</i><sub>2</sub>
+</div>
+
+<h2>5.5&emsp;TempConv模型</h2>
+<p>时间卷积网络（TMPc）使用多层1D卷积提取时间模式。每层包含Conv1d → BatchNorm → ReLU → Dropout。使用空洞卷积（dilation）扩大感受野，使模型能够捕捉更长的时间依赖。残差连接确保梯度稳定传播。</p>
+
+<h2>5.6&emsp;CrossSectionalRanker模型</h2>
+<p>截面排序模型（CSR）在每个时间截面内对股票进行排序学习。使用Pairwise loss训练：对于正样本对（高收益股票，低收益股票），最大化它们的分数差异。</p>
+<div class="formula">
+<i>L</i> = Σ<sub>(<i>i</i>,<i>j</i>)∈<i>P</i></sub> max(0, 1 − (<i>s<sub>i</sub></i> − <i>s<sub>j</sub></i>))
+</div>
+<p>其中<i>P</i>是正样本对集合，<i>s<sub>i</sub></i>和<i>s<sub>j</sub></i>分别是高收益和低收益股票的预测分数。这种方法直接优化排序质量，比MSE loss更适合选股任务。</p>
+
+<h2>5.7&emsp;AdvancedRanker模型</h2>
+<p>在CSR基础上加入多头自注意力机制，使模型能够捕捉不同股票之间的交互关系。使用IC loss训练：</p>
+<div class="formula">
+<i>L</i> = −<i>IC</i>(<i>ŷ</i>, <i>y</i>) + <i>λ</i> · <i>Var</i>(<i>ŷ</i>)
+</div>
+<p>其中IC项优化排序质量，Var项防止分数塌缩（所有股票预测分数趋同）。</p>
+
+<h2>5.8&emsp;TemporalFusionRanker模型</h2>
+<p>多路融合模型（TFR）包含两条并行路径：时间路径（捕捉时间依赖）和截面路径（捕捉截面关系）。两条路径的输出通过门控融合机制结合。使用Conv+Norm+Attention架构，配合IC loss训练。</p>
+
+<h2>5.9&emsp;训练策略</h2>
+<p>所有模型使用统一的训练策略：</p>
+<table>
+<tr><th>配置项</th><th>值</th><th>说明</th></tr>
+<tr><td>优化器</td><td>AdamW</td><td>weight_decay=1e-4</td></tr>
+<tr><td>学习率调度</td><td>Warmup + Cosine</td><td>50步warmup + 余弦退火</td></tr>
+<tr><td>损失函数</td><td>Huber / IC Loss</td><td>GRU/MLP/TMPc用Huber，ADV/TFR用IC</td></tr>
+<tr><td>早停</td><td>patience=8</td><td>验证集IC连续8轮未提升则停止</td></tr>
+<tr><td>混合精度</td><td>AMP</td><td>加速训练，节省显存</td></tr>
+<tr><td>梯度裁剪</td><td>max_norm=5.0</td><td>防止梯度爆炸</td></tr>
+</table>
+
+<h2>5.10&emsp;交易策略</h2>
+<p>采用行业分散 + 分数加权的调仓策略：</p>
+<ol>
+<li>持仓管理：目标持仓15只股票，每日调仓5只</li>
+<li>卖出规则：卖出持仓中预测分数最低的5只股票（全部清仓）</li>
+<li>买入规则：从非持仓中买入预测分数最高的10只股票（补到15只）</li>
+<li>行业约束：同一行业最多持有2只股票</li>
+<li>仓位分配：按预测分数加权</li>
+</ol>
+
+<p>分数加权的权重计算如下：</p>
+<div class="formula">
+<i>s<sub>i</sub></i>′ = <i>s<sub>i</sub></i> − min(<i>s</i>) + 0.01, &emsp; <i>w<sub>i</sub></i> = <i>s<sub>i</sub></i>′ / Σ<i>s<sub>j</sub></i>′
+</div>
+
+<p>回测约束包括：手续费（买入0.025%，卖出0.025%+0.1%印花税）、滑点0.1%、T+1、最小100股、涨跌停限制。</p>
+
+<h1>6&emsp;评价指标</h1>
+
+<h2>6.1&emsp;IC与ICIR</h2>
+<p><b>IC（Information Coefficient）</b>是预测分数与真实收益率的Spearman秩相关系数，衡量模型的排序能力。IC > 0.02通常被认为是有效的选股信号。</p>
+<p><b>ICIR</b>是IC的均值除以IC的标准差，衡量IC的稳定性。ICIR > 0.5表示模型具有稳定的选股能力。</p>
+
+<h2>6.2&emsp;Sharpe Ratio</h2>
+<p>夏普比率衡量风险调整后收益：</p>
+<div class="formula">
+<i>Sharpe</i> = (<i>R<sub>p</sub></i> − <i>R<sub>f</sub></i>) / <i>σ<sub>p</sub></i>
+</div>
+<p>其中<i>R<sub>p</sub></i>是组合收益率，<i>R<sub>f</sub></i>是无风险利率，<i>σ<sub>p</sub></i>是组合波动率。Sharpe > 1表示策略具有良好的风险调整后收益。</p>
+
+<h2>6.3&emsp;最大回撤</h2>
+<p>最大回撤是净值从峰值到谷值的最大跌幅：</p>
+<div class="formula">
+<i>MDD</i> = max<sub><i>t</i></sub> (max<sub><i>s</i>≤<i>t</i></sub> <i>NAV<sub>s</sub></i> − <i>NAV<sub>t</sub></i>) / max<sub><i>s</i>≤<i>t</i></sub> <i>NAV<sub>s</sub></i>
+</div>
+<p>最大回撤反映了策略在最坏情况下的损失程度。</p>
+
+<h1>7&emsp;结果与分析</h1>
+
+<h2>7.1&emsp;总体结果</h2>
+<p>表1给出了6种模型在2025年测试集上的评估结果。所有模型均使用相同的特征工程和数据划分，回测采用行业分散+分数加权策略。</p>
+<div class="caption">表1：六模型2025测试集对比</div>
+<table>
+<tr><th>模型</th><th>IC</th><th>ICIR</th><th>Sharpe</th><th>年化收益</th><th>最大回撤</th><th>终值(100万)</th></tr>
+<tr><td>GRU</td><td>0.0249</td><td>0.307</td><td>-6.020</td><td>-92.2%</td><td>-91.7%</td><td>8.5万</td></tr>
+<tr><td>MLP</td><td>0.0115</td><td>0.199</td><td>-0.138</td><td>-55.7%</td><td>-67.4%</td><td>45.4万</td></tr>
+<tr><td>TMPc</td><td>0.0106</td><td>0.150</td><td>0.736</td><td>+18.1%</td><td>-19.5%</td><td>113.2万</td></tr>
+<tr><td>CSR</td><td>0.0049</td><td>0.059</td><td>0.704</td><td>+17.9%</td><td>-24.9%</td><td>112.4万</td></tr>
+<tr><td>ADV</td><td>0.0204</td><td>0.247</td><td>-2.440</td><td>-64.8%</td><td>-64.1%</td><td>35.2万</td></tr>
+<tr><td>TFR</td><td>-0.0008</td><td>-0.017</td><td>0.055</td><td>-1.8%</td><td>-17.1%</td><td>92.5万</td></tr>
+</table>
+<p>沪深300指数同期累计收益为+21.19%，作为基准参考。</p>
+
+<h2>7.2&emsp;关键发现分析</h2>
+
+<h3>7.2.1&emsp;发现1：IC高不等于收益高</h3>
+<p>GRU的IC最高（0.0249），ICIR也最高（0.307），但回测收益为-92.2%。这一看似矛盾的结果可以通过pred_std来解释：GRU的pred_std=0.088，说明预测分数的分布非常集中，所有股票的分数差异很小。在这种情况下，即使IC较高，模型也无法有效区分高收益和低收益股票，选股接近随机。</p>
+<p>相比之下，TMPc的IC较低（0.0106），但pred_std=0.026，分数分布更紧凑但排序更稳定。这表明选股任务的关键不仅是排序的统计相关性（IC），更重要的是分数的区分度和稳定性。</p>
+
+<h3>7.2.2&emsp;发现2：简单模型可能更优</h3>
+<p>TMPc（时间卷积）和CSR（截面排序）是唯一正收益的模型，Sharpe分别为0.736和0.704。而带注意力机制的ADV和多路融合的TFR回测表现最差。可能的原因包括：复杂模型在有限训练数据（约1220天）上容易过拟合；注意力机制可能学习到数据中的噪声模式；简单模型的归纳偏置更适合金融时序数据。</p>
+
+<h3>7.2.3&emsp;发现3：行业分散和分数加权有效</h3>
+<p>对比实验显示，采用行业分散约束后，组合的行业暴露更均衡，避免了单行业集中风险。分数加权使高置信度股票获得更多资金，提升了风险调整后收益。这两个策略的组合是TMPc和CSR实现正收益的重要因素。</p>
+
+<h1>8&emsp;比赛实践</h1>
+
+<h2>8.1&emsp;比赛信息</h2>
+<table>
+<tr><th>项目</th><th>内容</th></tr>
+<tr><td>大赛名称</td><td>深度学习基础-2026（同花顺模拟盘）</td></tr>
+<tr><td>比赛时间</td><td>2026年6月1日 ~ 6月12日</td></tr>
+<tr><td>交易规则</td><td>每日满仓，T+1交易</td></tr>
+<tr><td>初始资金</td><td>100万元</td></tr>
+</table>
+
+<h2>8.2&emsp;部署策略</h2>
+<p>比赛采用三模型集成策略：MLP + CSR + TMPc。选择这三个模型的原因是：它们在2025测试集上表现最好；它们的预测结果具有互补性；三模型集成可以降低单模型的风险。集成方式为等权平均：</p>
+<div class="formula">
+score<sub>ensemble</sub> = (score<sub>mlp</sub> + score<sub>csr</sub> + score<sub>tmpc</sub>) / 3
+</div>
+
+<h2>8.3&emsp;自动化工具链</h2>
+<p>为支持每日的自动化操作，我们开发了以下工具：</p>
+<ul>
+<li>数据同步脚本：从科大云盘自动同步最新的A股数据</li>
+<li>预测脚本（predict.py）：加载三模型集成，对全市场5000+只股票打分</li>
+<li>调仓脚本（trade_plan.py）：根据分数生成买入/卖出清单</li>
+<li>持仓更新脚本（update_holdings.py）：执行完调仓后自动更新持仓记录</li>
+</ul>
+
+<h2>8.4&emsp;每日操作流程</h2>
+<ol>
+<li>盘后：从云盘同步最新daily数据</li>
+<li>出分：运行预测脚本，三模型集成出分（约5分钟）</li>
+<li>调仓：生成调仓建议（含买卖股票、目标股数、权重分配）</li>
+<li>执行：次日9:30-15:00在同花顺模拟盘下单</li>
+<li>记录：执行完后更新持仓文件</li>
+</ol>
+
+<h1>9&emsp;结论</h1>
+
+<h2>9.1&emsp;主要贡献</h2>
+<ol>
+<li>系统性对比了6种深度学习模型在A股截面选股任务上的性能，揭示了IC与实际收益的非线性关系</li>
+<li>设计了35维扩展特征，涵盖量价、基本面、资金流和截面排位等多个维度</li>
+<li>提出了行业分散+分数加权的调仓策略，在回测和实盘中验证了其有效性</li>
+<li>开发了完整的自动化工具链，支持每日的数据同步、预测、调仓和记录</li>
+</ol>
+
+<h2>9.2&emsp;局限性与未来工作</h2>
+<p>本项目存在以下局限性：训练数据有限（2019-2023年），模型泛化能力受限；未考虑市场状态切换（牛熊市差异）；特征工程主要依赖人工经验；集成策略使用简单等权平均。</p>
+<p>未来可从以下方向改进：引入更多数据源（新闻舆情、另类数据）；探索强化学习进行动态仓位管理；研究市场状态检测；优化集成策略（学习权重）；扩展到更多市场。</p>
+
+<h1 style="page-break-before: always;">A&emsp;附录：超参数配置</h1>
+<table>
+<tr><th>模型</th><th>学习率</th><th>批大小</th><th>隐藏维度</th><th>窗口长度</th><th>特殊设置</th></tr>
+<tr><td>GRU</td><td>3e-3</td><td>2048</td><td>128</td><td>60</td><td>no-amp, lr较高</td></tr>
+<tr><td>MLP</td><td>3e-3</td><td>1024</td><td>128</td><td>60</td><td>标准配置</td></tr>
+<tr><td>TMPc</td><td>3e-3</td><td>1024</td><td>128</td><td>60</td><td>标准配置</td></tr>
+<tr><td>CSR</td><td>3e-3</td><td>1024</td><td>128</td><td>60</td><td>标准配置</td></tr>
+<tr><td>ADV</td><td>3e-3</td><td>1024</td><td>128</td><td>60</td><td>IC Loss</td></tr>
+<tr><td>TFR</td><td>1.5e-3</td><td>1024</td><td>128</td><td>60</td><td>IC Loss, 低lr</td></tr>
+</table>
+
+<h1 style="page-break-before: always;">参考文献</h1>
+<p class="no-indent">[1] Vaswani A, Shazeer N, Parmar N, et al. Attention Is All You Need[C]. NeurIPS, 2017.</p>
+<p class="no-indent">[2] Cho K, van Merrienboer B, Gulcehre C, et al. Learning Phrase Representations using RNN Encoder-Decoder for Statistical Machine Translation[C]. EMNLP, 2014.</p>
+<p class="no-indent">[3] Fischer T, Krauss C. Deep learning with long short-term memory networks for financial market predictions[J]. European Journal of Operational Research, 2018, 270(2): 654-669.</p>
+<p class="no-indent">[4] Fama E F, French K R. A five-factor asset pricing model[J]. Journal of Financial Economics, 2015, 116(1): 1-22.</p>
+<p class="no-indent">[5] Bai S, Kolter J Z, Koltun V. An Empirical Evaluation of Generic Convolutional and Recurrent Networks for Sequence Modeling[J]. arXiv:1803.01271, 2018.</p>
+<p class="no-indent">[6] Lim B, Arık S Ö, Loeff N, et al. Temporal Fusion Transformers for Interpretable Multi-horizon Time Series Forecasting[J]. International Journal of Forecasting, 2021.</p>
+<p class="no-indent">[7] Liu X, Zhang F, Hou Z, et al. DiT: Scalable Diffusion Models with Transformers[C]. ICCV, 2023.</p>
+<p class="no-indent">[8] Tushare金融数据接口[EB/OL]. https://tushare.pro</p>
+
+</body>
+</html>

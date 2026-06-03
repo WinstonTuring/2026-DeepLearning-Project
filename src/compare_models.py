@@ -55,6 +55,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--cache-dir", type=Path, default=CACHE_DIR)
     p.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
     p.add_argument("--skip-missing", action="store_true", help="跳过缺失 checkpoint 的模型")
+    p.add_argument("--score-weight", action="store_true", help="回测时按分数加权分配仓位")
+    p.add_argument("--max-per-industry", type=int, default=2, help="回测时同行业最多持有几只（0=不限制）")
     p.add_argument(
         "--device",
         default="cuda" if torch.cuda.is_available() else "cpu",
@@ -97,6 +99,8 @@ def _eval_test_backtest(
     device: torch.device,
     test_start: str,
     test_end: str,
+    score_weight: bool = False,
+    max_per_industry: int = 0,
 ) -> dict:
     model, cfg = load_checkpoint(ckpt, device)
     n_features = int(cfg.get("n_features", 12))
@@ -118,6 +122,13 @@ def _eval_test_backtest(
             panel["trade_date"].between(int(test_start), int(test_end)), "trade_date"
         ].unique()
     )
+
+    # 加载行业映射
+    industry_map = None
+    if max_per_industry > 0:
+        basic = pd.read_csv(data_dir / "basic.csv", dtype={"ts_code": str})
+        industry_map = dict(zip(basic["ts_code"], basic["industry"]))
+
     curve, metrics = run_backtest_realistic(
         panel,
         series_map,
@@ -127,6 +138,9 @@ def _eval_test_backtest(
         device,
         DEFAULT_N_HOLD,
         DEFAULT_K_TRADE,
+        score_weight=score_weight,
+        max_per_industry=max_per_industry,
+        industry_map=industry_map,
     )
     metrics["backtest_n_days"] = len(curve)
     metrics["feature_profile"] = feature_profile
@@ -155,7 +169,9 @@ def main() -> None:
         print(f"\n>>> 评估 {label} ({ckpt})", flush=True)
         ic_metrics = _eval_test_ic(ckpt, args.data_dir, device, args.test_start, args.test_end)
         bt_metrics, curve = _eval_test_backtest(
-            ckpt, args.data_dir, device, args.test_start, args.test_end
+            ckpt, args.data_dir, device, args.test_start, args.test_end,
+            score_weight=args.score_weight,
+            max_per_industry=args.max_per_industry,
         )
 
         out_model = args.models_root / subdir

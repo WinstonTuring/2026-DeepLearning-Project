@@ -1,0 +1,98 @@
+[
+  {
+    "epoch": 1,
+    "train_loss": 0.3717384050529479,
+    "lr": 0.0004,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.3011382222175598
+  },
+  {
+    "epoch": 2,
+    "train_loss": 0.31817781100224796,
+    "lr": 0.0008,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.3011193573474884
+  },
+  {
+    "epoch": 3,
+    "train_loss": 0.31817712739724197,
+    "lr": 0.0012,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.30112895369529724
+  },
+  {
+    "epoch": 4,
+    "train_loss": 0.3181778952961553,
+    "lr": 0.0016,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.30112528800964355
+  },
+  {
+    "epoch": 5,
+    "train_loss": 0.3181781746698791,
+    "lr": 0.002,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.301144003868103
+  },
+  {
+    "epoch": 6,
+    "train_loss": 0.31817896948507557,
+    "lr": 0.0024,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.30118709802627563
+  },
+  {
+    "epoch": 7,
+    "train_loss": 0.31818019836847367,
+    "lr": 0.0028000000000000004,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.301151841878891
+  },
+  {
+    "epoch": 8,
+    "train_loss": 0.3181804019276711,
+    "lr": 0.0032,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 0.0,
+    "pred_std": 0.0,
+    "ic_note": "pred 截面无波动（常数预测）或有效交易日不足",
+    "loss": 0.3011236786842346
+  }
+]

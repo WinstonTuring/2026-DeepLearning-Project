@@ -1,116 +1,71 @@
 # 2026 深度学习基础大作业
 
-基于 GRU 的 A 股截面选股 + 模拟交易。默认 **22 维扩展特征**（OHLCV + 技术指标 + 基本面 + 资金流 + 截面排位）；旧版 12 维模型用 `--feature-profile legacy`。
+多模型 A 股截面选股 + 模拟交易（同花顺比赛）。
 
 ## 环境
 
 ```bash
-cd 大作业
+conda activate dl
 pip install -r requirements.txt
 ```
 
-## 一、训练模型（只需做一次）
-
-### 1. 选模型（验证集 IC 最高）
+## 比赛每日流程（6/1–6/12）
 
 ```bash
-python -u -m src.train --epochs 25 --batch-size 1024 --lr 3e-3 --patience 8
-# 若沿用旧 12 维 checkpoint：加 --feature-profile legacy
+# 1. 拉取最新数据（远程仓库已更新）
+git fetch origin && git checkout origin/main -- "A股数据/"
+
+# 2. 出分（三模型集成：MLP + CSR + TMPc）
+python -u -m src.predict \
+  --checkpoint outputs/mlp/deploy_model.pt outputs/csr/deploy_model.pt outputs/tmpc/deploy_model.pt
+
+# 3. 生成调仓单（行业分散 + 分数加权）
+python -u -m src.trade_plan \
+  --holdings outputs/holdings.json \
+  --n-hold 15 --k-trade 5 --max-per-industry 2 \
+  --full-position --score-weight
+
+# 4. 执行完调仓后，更新持仓
+python -u -m src.update_holdings
 ```
 
-输出：`outputs/best_model.pt`（按 **2025 验证集 IC** 保存）
+次日 9:30–15:00 在同花顺「深度学习基础-2026」模拟盘下单。
 
-### 2. 部署模型（6 月比赛用，推荐）
-
-在 `best_model.pt` 基础上，用 **2019~最新数据** 再训练：
+## 实验报告
 
 ```bash
-python -u -m src.train --deploy --epochs 15 --batch-size 1024 --lr 1e-3 --patience 5
+# 训练 6 模型（四卡并行，训 2019-2023，验 2024）
+bash scripts/train_report_parallel.sh
+
+# 测试集对比（2025 样本外，行业分散 + 分数加权回测）
+python -u -m src.compare_models --models-root outputs/report \
+  --skip-missing --score-weight --max-per-industry 2
 ```
 
-输出：`outputs/deploy_model.pt`（**6 月 1 日起用这个**）
+## 目录结构
 
----
-
-## 二、赛前必做：检验性能
-
-```bash
-# 1. 指标自检（默认 best_model，2025 样本外 IC）
-python -u -m src.verify
-# 可选：对比 deploy（含泄露，勿写入报告主表）
-python -u -m src.verify --also-deploy
-
-# 2. 2025 策略回测（默认 best_model + 现实约束，用于实验报告）
-python -u -m src.backtest --plot
-# 旧版理想化回测对比：python -u -m src.backtest --simple --plot
-
-# 3. 试跑预测 + 调仓单（默认 deploy_model，比赛用）
-python -u -m src.predict --top-k 10
-python -u -m src.trade_plan
 ```
-
-**合格参考：** `best_model` 在 2025 上 IC > 0.02，pred_std > 1e-4，回测能跑通。
-
-> **勿用 `deploy_model` 做 2025 回测写报告**：deploy 训练含 2025 全年，回测会严重偏高。  
-> 若需对比：`python -u -m src.backtest --checkpoint outputs/deploy_model.pt`（仅作参考）。
-
----
-
-## 三、比赛期间每日流程（6/1–6/12）
-
-每个交易日 **盘后**（云盘数据更新后）：
-
-```bash
-# 1. 同步最新 A股数据/daily/ 到本地
-
-# 2. 出分（默认最新交易日）
-python -u -m src.predict
-
-# 3. 生成买卖清单（首次无持仓不加 --holdings）
-python -u -m src.trade_plan
-
-# 次日 9:30–15:00 在同花顺「深度学习基础-2026」模拟盘下单
-```
-
-**已有持仓时：**
-
-```bash
-# holdings.json 内容为 ["600132.SH", "600332.SH", ...]
-python -u -m src.trade_plan --holdings outputs/holdings.json
-```
-
-**策略参数（默认）：** 持仓 10 只，每天换 2 只，尽量满仓。
-
----
-
-## 四、目录说明
-
-```text
-outputs/
-  best_model.pt       # 验证集最优
-  deploy_model.pt     # 比赛部署模型 ★
-  train_history.json
-  predictions.csv     # 最新一日全市场分数
-  trade_plan.json     # 调仓建议
-  backtest_curve.csv
-  backtest_metrics.json
 src/
-  model.py      # GRU（hidden=128）
-  train.py      # 训练 + --deploy
-  predict.py    # 推理
-  backtest.py        # 回测（默认现实约束）
-  backtest_engine.py # 手续费/滑点/涨跌停/T+1/100股
-  features.py        # 12维 legacy / 22维 extended
-  trade_plan.py # 调仓单
-  verify.py     # 赛前检查
+  model.py           # 模型定义（GRU/MLP/TMPc/CSR/ADV/TFR）
+  train.py           # 训练（--deploy / --report-split）
+  predict.py         # 推理（支持多模型集成）
+  trade_plan.py      # 调仓（行业分散 + 分数加权）
+  backtest_engine.py # 回测引擎（手续费/滑点/T+1/涨跌停）
+  features.py        # 特征工程（35 维 extended）
+  compare_models.py  # 多模型对比
+scripts/
+  train_report_parallel.sh  # 四卡并行训练
+  train_report_benchmark.sh # 串行训练（备选）
+outputs/
+  mlp/   csr/   tmpc/   # 比赛部署模型 ★
+  report/               # 实验报告模型
+  buy/                  # 每日交易记录
+  holdings.json         # 当前持仓
+A股数据/                # 从科大云盘同步
 ```
 
-## 五、同花顺模拟盘
+## 比赛信息
 
-- 大赛名称：**深度学习基础-2026**，验证答案 **USTC**
-- 时间：**2026-06-01 ~ 06-12**
-- 要求：**每日满仓**，T+1
-
-## 数据
-
-`A股数据/` 从科大云盘同步；大文件未纳入 Git。
+- 大赛：**深度学习基础-2026**，验证答案 **USTC**
+- 时间：2026-06-01 ~ 06-12
+- 要求：每日满仓，T+1

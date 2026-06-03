@@ -1,0 +1,16 @@
+{
+  "total_return": 0.0034682450303793466,
+  "annualized_return": 0.003626833398749252,
+  "sharpe_ratio": 0.14652820326727642,
+  "max_drawdown": -0.2063054806340301,
+  "n_days": 241,
+  "final_equity": 960411.6705527552,
+  "backtest_mode": "realistic",
+  "stat_skipped_buy_limit_up": 0,
+  "stat_skipped_sell_limit_down": 0,
+  "stat_skipped_suspended": 0,
+  "stat_skipped_t_plus_one": 0,
+  "checkpoint": "best_model.pt",
+  "sample_out": true,
+  "feature_profile": "sota"
+}

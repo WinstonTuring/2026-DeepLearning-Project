@@ -39,6 +39,6 @@ echo "等待 adv/tfr ..."
 wait
 
 echo "========== 2025 测试集对比 =========="
-$PYTHON -u -m src.compare_models --models-root outputs/report --skip-missing
+$PYTHON -u -m src.compare_models --models-root outputs/report --skip-missing --score-weight --max-per-industry 2
 
 echo "完成: outputs/model_comparison.md"

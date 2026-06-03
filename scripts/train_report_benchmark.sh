@@ -49,7 +49,7 @@ train_one tfr  --batch-size 1024 --lr 3e-3
 
 echo ""
 echo "========== 2025 测试集对比 =========="
-python -u -m src.compare_models --models-root outputs/report --skip-missing
+python -u -m src.compare_models --models-root outputs/report --skip-missing --score-weight --max-per-industry 2
 
 echo ""
 echo "完成。报告用表格: outputs/model_comparison.md"

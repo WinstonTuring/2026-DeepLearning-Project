@@ -1,0 +1,90 @@
+[
+  {
+    "epoch": 1,
+    "train_loss": NaN,
+    "lr": 0.0004,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  },
+  {
+    "epoch": 2,
+    "train_loss": NaN,
+    "lr": 0.0008,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  },
+  {
+    "epoch": 3,
+    "train_loss": NaN,
+    "lr": 0.0012,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  },
+  {
+    "epoch": 4,
+    "train_loss": NaN,
+    "lr": 0.0016,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  },
+  {
+    "epoch": 5,
+    "train_loss": NaN,
+    "lr": 0.002,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  },
+  {
+    "epoch": 6,
+    "train_loss": NaN,
+    "lr": 0.0024,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  },
+  {
+    "epoch": 7,
+    "train_loss": NaN,
+    "lr": 0.0028000000000000004,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  },
+  {
+    "epoch": 8,
+    "train_loss": NaN,
+    "lr": 0.0032,
+    "ic_mean": NaN,
+    "icir": NaN,
+    "rank_ic_mean": NaN,
+    "n_days": 242.0,
+    "pred_std": NaN,
+    "loss": NaN
+  }
+]
