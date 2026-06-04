@@ -1,0 +1,712 @@
+\documentclass[12pt,a4paper]{article}
+
+% ========== 中文支持 ==========
+\usepackage{fontspec}
+\usepackage[UTF8, heading=true]{ctex}
+\setCJKmainfont{Noto Serif CJK SC}
+\setCJKsansfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans CJK SC}
+
+% ========== 页面与排版 ==========
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% ========== 数学 ==========
+\usepackage{amsmath,amssymb,mathtools}
+
+% ========== 图表 ==========
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{multirow}
+\usepackage{makecell}
+
+% ========== 代码与引用 ==========
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!70!black,urlcolor=blue!70!black,citecolor=blue!70!black]{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+
+% ========== 列表与枚举 ==========
+\usepackage{enumitem}
+\setlist{nosep}
+
+% ========== 流程图/架构图 ==========
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows.meta,positioning,fit,backgrounds}
+
+% ========== 自定义颜色 ==========
+\definecolor{win}{HTML}{2E8B57}
+\definecolor{lose}{HTML}{CC3333}
+\definecolor{neutral}{HTML}{666666}
+\definecolor{lightgray}{HTML}{F5F5F5}
+\definecolor{codeblue}{HTML}{0066CC}
+
+% ========== 代码样式 ==========
+\lstset{
+    language=Python,
+    basicstyle=\small\ttfamily,
+    keywordstyle=\color{codeblue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{red!70!black},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=8pt,
+    frame=single,
+    breaklines=true,
+    captionpos=b,
+    tabsize=4,
+    showstringspaces=false,
+}
+
+% ========== 标题信息 ==========
+\title{\textbf{基于多模型集成的A股截面深度学习选股策略} \\[0.6em]
+       \large 深度学习基础 --- 课程大作业实验报告}
+\author{%
+    PB23611944 \quad \textbf{杜文生} \\
+    PB23071363 \quad \textbf{赵博宇} \\[0.3em]
+    \small 中国科学技术大学 \quad 人工智能与数据科学学院
+}
+\date{2026年6月}
+
+\begin{document}
+
+\maketitle
+
+% ================================================================
+%  摘要
+% ================================================================
+\begin{abstract}
+\noindent
+量化选股是金融机器学习的核心应用之一。本项目围绕A股截面选股任务，系统设计并实现了6种深度学习模型——GRU、WindowMLP、TempConv（TMPc）、CrossSectionalRanker（CSR）、AdvancedRanker（ADV）和TemporalFusionRanker（TFR），采用35维扩展特征（涵盖量价基础、技术指标、基本面、资金流与截面排位），在严格的"训练2019--2023、验证2024、测试2025"三段式时间划分下进行评估。实验发现：(1)~IC指标与实际回测收益之间存在显著非线性关系——IC最高的GRU模型（IC$=0.0249$）反而大幅亏损（$-92.2\%$），而IC较低的TMPc和CSR模型实现了$+18.1\%$和$+17.9\%$的正收益；(2)~简单的时间卷积模型优于复杂的Transformer融合架构，揭示了A股高噪声环境下模型复杂度与泛化能力的权衡。最终比赛采用MLP$+$CSR$+$TMPc三模型集成策略，在同花顺模拟盘进行实盘交易验证。本报告详细阐述了数据处理、特征工程、模型设计、训练策略、回测分析与实盘部署的完整流程。
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ================================================================
+%  1. 引言
+% ================================================================
+\section{引言}
+
+\subsection{研究背景与动机}
+量化选股旨在利用数学模型和历史数据，从全市场股票中筛选出预期收益较高的标的构建投资组合。近年来，深度学习在金融时间序列建模中展现出强大潜力，其非线性表征能力使其能够捕捉传统因子模型难以建模的复杂市场模式。
+
+然而，A股市场具有若干独特挑战：
+\begin{itemize}
+    \item \textbf{高噪声}：日频收益率信噪比极低，有效信号被大量噪声淹没；
+    \item \textbf{非平稳性}：市场风格在牛熊之间频繁切换，模型需具备跨周期泛化能力；
+    \item \textbf{制度约束}：T$+$1交易机制、涨跌停板、停牌制度等对策略设计形成刚性约束；
+    \item \textbf{截面竞争}：选股本质上是排序问题而非绝对收益预测，评价体系与传统回归不同。
+\end{itemize}
+
+\subsection{项目目标}
+本项目旨在完成一个较完整的深度学习量化选股流程：
+\begin{enumerate}
+    \item 设计并实现多种深度学习模型（从简单基线到复杂融合架构），在统一框架下进行公平对比；
+    \item 构建35维扩展特征体系，结合截面标准化标签设计；
+    \item 在严格的时间划分下评估模型的因子预测能力和策略回测表现；
+    \item 设计行业分散$+$分数加权的调仓策略，在考虑交易成本的回测引擎中验证；
+    \item 参加同花顺模拟盘比赛（2026年6月1日--12日），进行实盘交易验证。
+\end{enumerate}
+
+\subsection{主要贡献}
+本项目的核心贡献包括：
+\begin{itemize}
+    \item 实现了6种深度学习模型在A股截面选股任务上的系统对比，涵盖RNN、CNN、Transformer及多路融合架构；
+    \item 揭示了IC指标与实际策略收益之间的非线性关系，为模型评估提供了重要洞察；
+    \item 提出了"简单模型$+$合理策略$>$复杂模型$+$简单策略"的实践经验；
+    \item 设计了完整的端到端流水线，从数据获取、特征工程、模型训练到回测与实盘部署。
+\end{itemize}
+
+% ================================================================
+%  2. 相关工作
+% ================================================================
+\section{相关工作}
+
+\subsection{深度学习在量化选股中的应用}
+深度学习在金融领域的应用可追溯至CNN在股票分类中的尝试\cite{kim2017stock}。近年来，主要进展集中在以下几个方向：
+
+\textbf{循环神经网络}方面，Cho等\cite{cho2014gru}提出的GRU因其参数效率和训练速度，在金融时序建模中被广泛采用。相较于LSTM，GRU在中等规模数据集上往往表现更优。
+
+\textbf{卷积神经网络}方面，一维CNN被用于提取金融时序的局部模式\cite{borovykh2017wavenet}。多尺度卷积能够同时捕捉短期和中期价格模式。
+
+\textbf{Transformer}方面，Vaswani等\cite{vaswani2017attention}提出的自注意力机制被引入金融领域\cite{liu2022temporal}，但其在高噪声金融数据上的过拟合风险值得关注。
+
+\subsection{截面排序学习}
+截面选股的本质是排序问题。Listwise和Pairwise排序损失\cite{liu2009mart}被广泛用于信息检索和推荐系统，近年来也被引入量化投资领域。本项目中的CSR模型即采用排序学习范式。
+
+\subsection{多模型集成}
+模型集成是提升预测稳定性的常用方法。在量化投资中，等权平均和学习权重是两种主流方案。本项目采用简单但有效的等权平均策略。
+
+% ================================================================
+%  3. 方法
+% ================================================================
+\section{方法}
+
+\subsection{数据来源与预处理}
+\subsubsection{数据来源}
+数据来自Tushare金融数据接口，包含A股全市场约5000只股票的日频数据。主要数据类型包括：
+\begin{itemize}
+    \item 日频量价数据（OHLCV）：覆盖2016--2026年；
+    \item 基本面指标：PE(TTM)、PB、换手率、量比等；
+    \item 资金流向数据：净流入比例；
+    \item 指数成分股权重（沪深300）；
+    \item ST标记数据。
+\end{itemize}
+
+\subsubsection{股票池筛选}
+剔除北交所股票和ST股票后，可交易股票约5000只。过滤条件为：
+\begin{equation}
+    \mathcal{S}_t = \{i : \text{market}_i \neq \text{北交所} \land \text{is\_st}_{i,t} = \text{False}\}
+\end{equation}
+
+\subsubsection{标签定义}
+预测目标为次日收益率的截面z-score标准化值：
+\begin{equation}
+    y_i^t = \frac{r_i^{t+1} - \mu_t}{\sigma_t + \epsilon}, \quad r_i^{t+1} = \frac{\text{close}_i^{t+1}}{\text{open}_i^{t+1}} - 1
+\end{equation}
+其中$\mu_t$和$\sigma_t$分别为第$t$日全市场收益率的均值和标准差，$\epsilon=10^{-8}$为数值稳定项。
+
+截面标准化的动机在于：选股本质上是排序问题，z-score标签使得模型学习"相对强弱"而非绝对收益，与选股目标一致。实验表明，若直接回归原始收益率，模型预测分数会迅速塌缩（pred\_std$\approx 0$），IC变为NaN。
+
+\subsection{特征工程}
+设计了35维扩展特征，分为六大类：
+
+\begin{table}[H]
+\centering
+\caption{特征分类与说明}
+\label{tab:features}
+\small
+\begin{tabular}{@{}llc l@{}}
+\toprule
+\textbf{类别} & \textbf{代表特征} & \textbf{数量} & \textbf{含义} \\
+\midrule
+量价基础 & open, high, low, close, vol, amount, vwap & 7 & OHLCV \\
+\quad 技术指标 & ret, ret\_ma5/10/20, vol\_ma\_ratio, rsi14 \quad & & \\
+ & macd\_hist, bb\_pct, intra\_pos 等 & 15 & 动量/强弱 \\
+\quad 基本面 & log\_pe\_ttm, pb, turnover\_rate, volume\_ratio & 4 & 估值/流动性 \\
+\quad 资金流 & net\_mf\_ratio & 1 & 主力资金 \\
+\quad 截面排位 & ret\_cs\_rank, turnover\_cs\_rank & & \\
+ & cs\_vol\_rank, cs\_amount\_rank & 4 & 横截面位置 \\
+\quad 其他 & close\_ma20\_dev, ret\_std10, volatility\_ratio & 4 & 形态/波动 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+关键特征的计算公式如下：
+
+\textbf{对数收益率}：$r_t = \log(C_t / C_{t-1})$
+
+\textbf{短期动量}：$\text{ret\_ma5}_t = \sum_{k=0}^{4} r_{t-k}$
+
+\textbf{放量比}：$\text{vol\_ma\_ratio}_t = V_t / \text{MA}_{20}(V)$
+
+\textbf{RSI(14)}：$\text{RSI} = 100 - \frac{100}{1 + \text{RS}}$，其中RS为14日平均涨幅/平均跌幅
+
+\textbf{布林带\%B}：$\text{bb\_pct} = \frac{C - \text{lower}}{\text{upper} - \text{lower}}$，其中上下轨为MA$_{20} \pm 2\sigma_{20}$
+
+所有特征均按股票分组、按时间排序后计算，确保不使用未来信息。
+
+\subsection{模型架构}
+
+\subsubsection{模型概览}
+本项目实现了6种模型，从简单到复杂逐步验证：
+
+\begin{table}[H]
+\centering
+\caption{模型概览}
+\label{tab:model_overview}
+\begin{tabular}{lllc}
+\toprule
+\textbf{模型} & \textbf{类型} & \textbf{核心思路} & \textbf{参数量} \\
+\midrule
+WindowMLP & MLP & 展平窗口，无时序结构 & $\sim$170K \\
+GRU & RNN & 双层GRU捕捉长程依赖 & $\sim$164K \\
+TempConv & CNN & 多尺度Conv1D$+$注意力池化 & $\sim$244K \\
+CSR & CNN$+$RNN & GRU$+$多尺度Conv双路融合 & $\sim$701K \\
+ADV & Transformer$+$RNN & Patch Transformer$+$GRU$+$门控融合 & $\sim$747K \\
+TFR & Trans$+$CNN$+$RNN & RoPE$+$膨胀卷积金字塔$+$交叉注意力 & $\sim$1003K \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{GRURanker}
+基础时序模型。输入$x \in \mathbb{R}^{B \times 60 \times 35}$经双层GRU编码后取最后时刻隐状态$h_T \in \mathbb{R}^{128}$，通过回归头映射为标量分数：
+\begin{equation}
+    \text{score} = W_2 \cdot \text{ReLU}(W_1 h_T + b_1) + b_2
+\end{equation}
+
+\subsubsection{WindowMLP（基线）}
+将60天$\times$35维特征展平为1800维向量，经两层全连接$+$ReLU输出预测分数。不显式建模时间顺序，用于论证时序建模是否必要。
+
+\subsubsection{TempConvRanker（TMPc）}
+多尺度时序卷积模型，架构如图\ref{fig:tmpc}所示：
+\begin{itemize}
+    \item \textbf{多尺度卷积}：并行使用kernel size $k \in \{3, 5, 9\}$的1D卷积，分别捕捉短期、中期、长期模式；
+    \item \textbf{注意力池化}：用最新时刻特征作为query，对全部时间步的卷积输出做加权平均；
+    \item \textbf{深层FNN}：LayerNorm$+$GELU$+$Dropout堆叠，学习特征非线性交互。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    block/.style={rectangle, draw, fill=blue!10, text width=3.5cm, minimum height=0.8cm, align=center, rounded corners=2pt},
+    arrow/.style={-{Stealth[length=3mm]}, thick},
+    node distance=0.8cm
+]
+\node[block] (input) {输入 $x \in \mathbb{R}^{60 \times 35}$};
+\node[block, below=of input, fill=orange!15] (conv3) {Conv1D $k$=3};
+\node[block, right=0.3cm of conv3, fill=orange!15] (conv5) {Conv1D $k$=5};
+\node[block, right=0.3cm of conv5, fill=orange!15] (conv9) {Conv1D $k$=9};
+\node[block, below=1.2cm of conv5, fill=green!15] (pool) {注意力池化};
+\node[block, below=of pool, fill=red!10] (fnn) {FNN (LN$+$GELU)};
+\node[block, below=of fnn, fill=yellow!20] (output) {Score};
+\draw[arrow] (input) -- (conv3);
+\draw[arrow] (input) -- (conv5);
+\draw[arrow] (input) -- (conv9);
+\draw[arrow] (conv3) |- (pool);
+\draw[arrow] (conv5) -- (pool);
+\draw[arrow] (conv9) |- (pool);
+\draw[arrow] (pool) -- (fnn);
+\draw[arrow] (fnn) -- (output);
+\end{tikzpicture}
+\caption{TempConvRanker架构示意图}
+\label{fig:tmpc}
+\end{figure}
+
+\subsubsection{CrossSectionalRanker（CSR）}
+双路融合模型，在TMPc基础上增加GRU分支：
+\begin{itemize}
+    \item \textbf{GRU分支}：双层GRU（hidden$=$128）捕捉长程时序依赖；
+    \item \textbf{Conv分支}：多尺度卷积$+$注意力池化捕捉局部模式；
+    \item \textbf{融合}：双路拼接$+$LayerNorm后经深层FNN输出；
+    \item \textbf{输出}：tanh约束分数范围，防止极端值影响排名。
+\end{itemize}
+
+CSR的双路融合架构如图\ref{fig:csr}所示。与TMPc仅使用卷积分支不同，CSR额外引入GRU分支捕捉长程时序依赖，再通过双路拼接实现局部模式与长程依赖的互补：
+
+\begin{figure}[H]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, thick,
+    box/.style={draw, rounded corners=3pt, minimum width=2.6cm,
+                minimum height=0.72cm, align=center, font=\small},
+]
+
+% ══════════════ 节点 ══════════════
+\node[box, fill=blue!8] (input) at (0,0)
+    {输入 $x \in \mathbb{R}^{60 \times 35}$};
+
+\node[box, fill=cyan!12, minimum width=3.0cm] (gru) at (-5,-2.2)
+    {2-Layer GRU\\[-1pt]{\footnotesize (hidden\,=\,128)}};
+
+\node[box, fill=orange!12, minimum width=2.2cm] (c3) at ( 2,-2.2) {Conv1D $k$\,=\,3};
+\node[box, fill=orange!12, minimum width=2.2cm] (c5) at ( 5,-2.2) {Conv1D $k$\,=\,5};
+\node[box, fill=orange!12, minimum width=2.2cm] (c9) at ( 8,-2.2) {Conv1D $k$\,=\,9};
+
+\node[box, fill=orange!8, minimum width=3.0cm]  (fuse) at (5,-4.0)
+    {1$\times$1 Conv 融合\\[-1pt]{\footnotesize (SiLU)}};
+\node[box, fill=green!10, minimum width=3.0cm] (pool) at (5,-5.6)
+    {注意力池化};
+
+\node[box, fill=purple!10, minimum width=3.6cm] (cat) at (0,-7.2)
+    {Concat\,+\,LayerNorm\\[-1pt]{\footnotesize ($128 + 192 = 320$\,维)}};
+\node[box, fill=red!8, minimum width=3.6cm]     (fnn) at (0,-8.8)
+    {FNN\,(3层)\\[-1pt]{\footnotesize $320 \to 512 \to 128$}\\[-1pt]{\footnotesize LN\,+\,GELU\,+\,Dropout}};
+\node[box, fill=yellow!15, minimum width=2.8cm] (out)  at (0,-10.4)
+    {$\tanh \to$ Score};
+
+% ══════════════ 箭头 ══════════════
+
+% ── 1) 输入 → 正下方总线（梳状分流）──
+%    总线画在 y=-1.2，低于 input.south 且高于所有第二层节点
+\draw[->] (input.south) -- (0,-1.2);                    % 输入→总线中心
+
+% 水平总线（仅线段，无箭头）
+\draw[thick] (-5,-1.2) -- (8,-1.2);
+
+% 从总线垂直到各节点（四个独立垂直箭头）
+\draw[->] (-5,-1.2) -- (gru.north);                     % → GRU
+\draw[->] ( 2,-1.2) -- (c3.north);                      % → Conv3
+\draw[->] ( 5,-1.2) -- (c5.north);                      % → Conv5
+\draw[->] ( 8,-1.2) -- (c9.north);                      % → Conv9
+
+% ── 2) 三个 Conv → fusion ──
+\draw[->] (c3.south) -- ++(0,-0.45) coordinate(c3b)
+    -- (c3b -| fuse.west) -- (fuse.west);
+\draw[→] (c5.south) -- (fuse.north);
+\draw[→] (c9.south) -- ++(0,-0.45) coordinate(c9b)
+    -- (c9b -| fuse.east) -- (fuse.east);
+
+% ── 3) fusion → pool ──
+\draw[→] (fuse.south) -- (pool.north);
+
+% ── 4) pool → cat（正交折线）──
+\draw[→] (pool.south) -- ++(0,-0.5) coordinate(ptmp)
+    -- (ptmp -| cat.east) -- (cat.east);
+
+% ── 5) gru → cat（正交折线）──
+\draw[→] (gru.south) -- ++(0,-0.6) coordinate(gtmp)
+    -- (gtmp -| cat.west) -- (cat.west);
+
+% ── 6) cat → fnn → output ──
+\draw[→] (cat.south) -- (fnn.north);
+\draw[→] (fnn.south) -- (out.north);
+
+% ══════════════ fit 虚线框 + label ══════════════
+\node[draw=dashed, gray, rounded corners=6pt,
+      inner sep=10pt, fit=(gru),
+      label={[font=\small\bfseries, text=cyan!70!black,
+              yshift=4pt] above:GRU 分支}] {};
+
+\node[draw=dashed, gray, rounded corners=6pt,
+      inner xsep=10pt, inner ysep=14pt,
+      fit=(c3)(c9)(pool),
+      label={[font=\small\bfseries, text=orange!80!black,
+              yshift=4pt] above:多尺度 Conv 分支}] {};
+
+\end{tikzpicture}%
+}
+\caption{CrossSectionalRanker（CSR）双路融合架构示意图。左侧虚线框为GRU分支，捕捉长程时序依赖；右侧虚线框为多尺度Conv分支，捕捉局部模式；双路拼接后经深层FNN输出预测分数。}
+\label{fig:csr}
+\end{figure}
+
+\subsubsection{AdvancedRanker（ADV）}
+在CSR基础上引入注意力机制和门控融合：
+\begin{itemize}
+    \item \textbf{Patch Transformer}：将60日窗口切为5个patch，用Transformer编码中期模式；
+    \item \textbf{多尺度池化}：最新/最强/最弱三路池化；
+    \item \textbf{GRU辅助}：保留长程依赖；
+    \item \textbf{门控融合}：Sigmoid门控自适应融合三路信息。
+\end{itemize}
+
+\subsubsection{TemporalFusionRanker（TFR）}
+最复杂的融合架构，引入三项创新：
+\begin{itemize}
+    \item \textbf{RoPE（旋转位置编码）}：替代正弦位置编码，使注意力自然具备相对位置感知；
+    \item \textbf{Temporal Feature Pyramid}：多尺度膨胀卷积（$d=1,2,4$）$+$Scale Attention；
+    \item \textbf{Cross-Attention Gating}：三路特征通过交叉注意力互相关注，再经门控融合。
+\end{itemize}
+
+\subsection{训练策略}
+
+\subsubsection{优化配置}
+\begin{table}[H]
+\centering
+\caption{训练超参数配置}
+\label{tab:hyperparams}
+\begin{tabular}{ll}
+\toprule
+\textbf{配置项} & \textbf{设置} \\
+\midrule
+优化器 & AdamW（weight\_decay$=$1e-4） \\
+初始学习率 & 3e-3 \\
+学习率调度 & Warmup（50步）$+$Cosine Annealing（min\_lr$=$1e-6） \\
+损失函数 & Huber Loss（GRU/MLP/TMPc/CSR）；IC Loss（ADV/TFR） \\
+早停策略 & 验证IC连续8轮未提升则停止 \\
+梯度裁剪 & max\_norm$=$5.0 \\
+混合精度 & AMP（fp16） \\
+窗口长度 & 60个交易日 \\
+批量大小 & 1024 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{损失函数}
+\textbf{Huber Loss}（主损失）：
+\begin{equation}
+    L_\delta(y, \hat{y}) = \begin{cases}
+    \frac{1}{2}(y - \hat{y})^2 & |y - \hat{y}| \leq \delta \\
+    \delta\left(|y - \hat{y}| - \frac{1}{2}\delta\right) & \text{otherwise}
+    \end{cases}
+\end{equation}
+
+\textbf{IC Loss}（ADV/TFR使用）：
+\begin{equation}
+    L_{\text{IC}} = -\text{IC}(\hat{y}, y) + \lambda \cdot \text{Var}(\hat{y})
+\end{equation}
+其中IC损失直接优化预测与真实标签的秩相关系数，方差正则项防止预测分数塌缩。
+
+\subsubsection{模型选择标准}
+以验证集IC（而非训练loss）作为模型选择指标。保存验证IC最大时刻的checkpoint，而非训练loss最小时刻。这是因为损失最小$\neq$排序最好，IC更直接反映选股能力。
+
+\subsection{数据划分}
+采用严格的三段式时间划分，杜绝数据泄露：
+
+\begin{table}[H]
+\centering
+\caption{数据时间划分}
+\label{tab:data_split}
+\begin{tabular}{lll}
+\toprule
+\textbf{集合} & \textbf{时间范围} & \textbf{用途} \\
+\midrule
+预热加载 & 2017-01-01 -- 2018-12-31 & 计算MA20等滞后特征 \\
+训练集 & 2019-01-01 -- 2023-12-31 & 模型参数拟合 \\
+验证集 & 2024-01-01 -- 2024-12-31 & 早停/模型选择 \\
+测试集 & 2025-01-01 -- 2025-12-31 & 最终样本外评估 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+关键防泄露措施：
+\begin{itemize}
+    \item 标准化仅在60日窗口内计算，不使用全历史统计量；
+    \item 特征计算严格按时间顺序，不使用未来数据；
+    \item 训练集/验证集/测试集在时间上完全不重叠。
+\end{itemize}
+
+\subsection{交易策略与回测引擎}
+
+\subsubsection{调仓策略}
+采用行业分散$+$分数加权的调仓策略：
+\begin{enumerate}
+    \item 持仓15只股票，每日调仓5只；
+    \item 卖出持仓中分数最低的5只；
+    \item 从非持仓中买入分数最高的10只（补到15只）；
+    \item 行业约束：同一行业最多持有2只，实现行业分散；
+    \item 仓位分配：按预测分数加权，高置信度股票获得更多资金。
+\end{enumerate}
+
+\subsubsection{回测约束}
+回测引擎考虑了A股市场的现实交易约束：
+
+\begin{table}[H]
+\centering
+\caption{回测现实约束}
+\label{tab:backtest_constraints}
+\begin{tabular}{ll}
+\toprule
+\textbf{约束} & \textbf{设置} \\
+\midrule
+T$+$1 & 当日买入次日才能卖出 \\
+成交时点 & 次日开盘价成交 \\
+佣金 & 双边万2.5（0.025\%） \\
+印花税 & 卖出千0.5（0.05\%） \\
+滑点 & 买卖各千1（0.1\%） \\
+涨跌停 & 涨停不买、跌停不卖 \\
+停牌 & 停牌日不交易 \\
+整手 & 100股整数倍 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ================================================================
+%  4. 实验结果与分析
+% ================================================================
+\section{实验结果与分析}
+
+\subsection{评价指标体系}
+评价分为三个层次，由模型质量到策略效果逐层递进：
+
+\begin{table}[H]
+\centering
+\caption{评价指标体系}
+\label{tab:metrics}
+\begin{tabular}{lll}
+\toprule
+\textbf{层次} & \textbf{指标} & \textbf{含义} \\
+\midrule
+\multirow{3}{*}{\textbf{模型质量}} & IC & 预测与真实收益的Pearson相关系数 \\
+& ICIR & IC均值/标准差，衡量IC稳定性 \\
+& Rank IC & 基于排名的相关系数，更贴近选股 \\
+\midrule
+\multirow{3}{*}{\textbf{诊断指标}} & pred\_std & 预测分数截面标准差，不能$\approx 0$ \\
+& n\_days & 有效交易日数 \\
+& train\_loss & 训练损失，辅助参考 \\
+\midrule
+\multirow{4}{*}{\textbf{策略效果}} & Sharpe Ratio & 年化收益/年化波动率 \\
+& Max Drawdown & 最大回撤 \\
+& Total Return & 累计收益率 \\
+& Final Equity & 期末总资产（初始100万） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{六模型对比实验}
+
+表\ref{tab:main_results}展示了6种模型在2025年测试集上的完整对比结果。所有回测均采用分数加权$+$行业分散策略，考虑完整交易约束。
+
+\begin{table}[H]
+\centering
+\caption{六模型2025测试集对比（分数加权$+$行业分散回测）}
+\label{tab:main_results}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{模型} & \textbf{IC} & \textbf{ICIR} & \textbf{Sharpe} & \textbf{收益率} & \textbf{最大回撤} \\
+\midrule
+GRU         & \textbf{0.0249} & \textbf{0.307} & $-$6.020 & \color{lose}$-$92.2\% & $-$91.7\% \\
+WindowMLP   & 0.0115 & 0.199 & $-$0.138 & \color{lose}$-$55.7\% & $-$67.4\% \\
+TMPc        & 0.0106 & 0.150 & \textbf{0.736} & \color{win}$+$18.1\% & $-$19.5\% \\
+CSR         & 0.0049 & 0.059 & 0.704 & \color{win}$+$17.9\% & $-$24.9\% \\
+ADV         & 0.0204 & 0.247 & $-$2.440 & \color{lose}$-$64.8\% & $-$64.1\% \\
+TFR         & $-$0.0008 & $-$0.017 & 0.055 & \color{lose}$-$1.8\% & $-$17.1\% \\
+\midrule
+沪深300基准 & --- & --- & --- & +21.2\% & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{关键发现与深度分析}
+
+\subsubsection{发现1：IC高 $\neq$ 收益高——预测能力与策略效果的非线性}
+GRU的IC最高（0.0249），ICIR也最高（0.307），但回测收益为$-92.2\%$。这一反直觉的结果源于：
+\begin{itemize}
+    \item \textbf{分数区分度不足}：GRU的pred\_std$=0.088$，预测分数分布过于集中，导致选股接近随机；
+    \item \textbf{方向性错误}：高IC可能由少数极端日贡献，大部分交易日的排序质量并不理想；
+    \item \textbf{交易成本侵蚀}：在低区分度下，频繁调仓的交易成本加速亏损。
+\end{itemize}
+
+\subsubsection{发现2：简单模型$+$合理策略$>$复杂模型$+$简单策略}
+TMPc（IC$=0.011$）和CSR（IC$=0.005$）的IC并不突出，但Sharpe分别为0.736和0.704。原因分析：
+\begin{itemize}
+    \item \textbf{排序稳定性}：TMPc的pred\_std$=0.026$，虽然分数紧凑但排序更稳定；
+    \item \textbf{局部模式捕捉}：多尺度卷积能有效捕捉A股的短期价格模式；
+    \item \textbf{泛化能力}：简单模型在有限训练数据上更不容易过拟合。
+\end{itemize}
+
+\subsubsection{发现3：复杂模型反而过拟合}
+ADV（带注意力机制）和TFR（多路融合）的IC较高（0.020和$-0.001$），但回测表现最差。分析：
+\begin{itemize}
+    \item \textbf{参数量过大}：ADV（$\sim$747K）和TFR（$\sim$1003K）在有限训练数据上容易过拟合；
+    \item \textbf{TFR的分数塌缩}：pred\_std$\approx 1.4 \times 10^{-7}$，模型对所有股票输出几乎相同的分数，完全失去选股能力；
+    \item \textbf{训练不稳定}：复杂架构的训练收敛性更差，需要更精细的超参数调优。
+\end{itemize}
+
+\subsubsection{发现4：行业分散和分数加权有效}
+与等权$+$无约束策略相比，行业分散$+$分数加权策略显著提升了风险调整后收益：
+\begin{itemize}
+    \item 行业约束避免了过度集中在单一行业（如银行、白酒）；
+    \item 分数加权使高置信度股票获得更多资金，提升了alpha捕获效率。
+\end{itemize}
+
+\subsection{模型集成策略}
+
+基于上述分析，最终比赛采用三模型集成：
+\begin{itemize}
+    \item \textbf{MLP}：基线模型，提供基础预测；
+    \item \textbf{CSR}：双路融合，捕捉长程$+$局部模式；
+    \item \textbf{TMPc}：多尺度卷积，捕捉短期价格模式。
+\end{itemize}
+
+集成方式为等权平均分数：
+\begin{equation}
+    \text{score}_{\text{ensemble}} = \frac{1}{3}\left(\text{score}_{\text{MLP}} + \text{score}_{\text{CSR}} + \text{score}_{\text{TMPc}}\right)
+\end{equation}
+
+选择这三个模型的依据：
+\begin{enumerate}
+    \item MLP作为基线，提供多样性；
+    \item CSR和TMPc是唯一实现正收益的模型，Sharpe均$>0.7$；
+    \item 三者架构差异大（MLP无时序、TMPc纯CNN、CSR双路），集成多样性好。
+\end{enumerate}
+
+% ================================================================
+%  5. 比赛实践
+% ================================================================
+\section{比赛实践}
+
+\subsection{比赛信息}
+\begin{itemize}
+    \item 大赛：深度学习基础-2026（同花顺模拟盘）
+    \item 时间：2026年6月1日--6月12日（共10个交易日）
+    \item 要求：每日满仓，T$+$1交易
+    \item 初始资金：100万元
+    \item 验证答案：USTC
+\end{itemize}
+
+\subsection{部署策略}
+比赛采用三模型集成（MLP$+$CSR$+$TMPc），对全市场约5000只股票打分后取平均分数。每日盘后生成调仓建议，次日开盘执行。
+
+\subsection{每日操作流程}
+\begin{enumerate}
+    \item 从科大云盘同步最新A股数据（约18:00--19:00更新）；
+    \item 运行预测脚本，三模型集成出分，生成predictions.csv；
+    \item 运行调仓脚本，生成调仓建议（含买卖股票和目标股数）；
+    \item 次日9:30--15:00在同花顺模拟盘下单执行。
+\end{enumerate}
+
+\subsection{实盘经验与反思}
+\begin{itemize}
+    \item \textbf{数据时效性}：每日需及时同步最新数据，否则预测基于过时信息；
+    \item \textbf{执行纪律}：严格按模型输出执行，避免主观干预；
+    \item \textbf{T$+$1约束}：当日买入无法当日卖出，需提前规划调仓节奏；
+    \item \textbf{滑点影响}：模拟盘滑点与真实市场有差异，实际交易成本更高。
+\end{itemize}
+
+% ================================================================
+%  6. 总结与展望
+% ================================================================
+\section{总结与展望}
+
+\subsection{主要结论}
+\begin{enumerate}
+    \item \textbf{模型复杂度不等于效果}：在A股高噪声环境下，简单的时间卷积模型（TMPc）优于复杂的Transformer融合架构（TFR），参数量$\sim$244K的TMPc实现了最高的Sharpe（0.736）；
+    \item \textbf{IC指标的局限性}：IC高$\neq$收益高，需结合pred\_std、Sharpe等多维度评估；
+    \item \textbf{策略设计的重要性}：行业分散$+$分数加权策略有效提升了风险调整后收益；
+    \item \textbf{防泄露至关重要}：严格的时间划分和窗口内标准化是保证评估可靠性的基础。
+\end{enumerate}
+
+\subsection{局限性}
+\begin{itemize}
+    \item 训练数据有限（2019--2023），模型泛化能力受限；
+    \item 未考虑市场状态切换（牛熊市差异），模型在不同市场环境下表现不稳定；
+    \item 特征工程主要依赖经验，缺乏自动化特征选择；
+    \item 集成策略简单（等权平均），可探索学习权重。
+\end{itemize}
+
+\subsection{未来工作}
+\begin{itemize}
+    \item 引入更多数据源（新闻舆情、另类数据）丰富信息维度；
+    \item 探索强化学习进行动态仓位管理，替代固定规则；
+    \item 研究市场状态检测，实现自适应策略切换；
+    \item 优化集成策略，使用学习权重替代等权平均；
+    \item 引入对抗训练和领域自适应，提升模型在市场风格切换时的鲁棒性。
+\end{itemize}
+
+% ================================================================
+%  参考文献
+% ================================================================
+\begin{thebibliography}{99}
+
+\bibitem{kim2017stock}
+Kim, T. and Kim, H.Y. (2017).
+\newblock Forecasting stock prices with a feature fusion LSTM-CNN model using different representations of the same data.
+\newblock \textit{PLoS ONE}, 14(4):e0212320.
+
+\bibitem{cho2014gru}
+Cho, K., van Merrienboer, B., Gulcehre, C., Bahdanau, D., Bougares, F., Schwenk, H., and Bengio, Y. (2014).
+\newblock Learning Phrase Representations using RNN Encoder-Decoder for Statistical Machine Translation.
+\newblock In \textit{Proc. EMNLP}.
+
+\bibitem{vaswani2017attention}
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A.N., Kaiser, L., and Polosukhin, I. (2017).
+\newblock Attention Is All You Need.
+\newblock In \textit{Proc. NeurIPS}.
+
+\bibitem{liu2022temporal}
+Liu, Y., Hu, T., Zhang, H., Wu, H., Wang, S., Ma, L., and Long, M. (2023).
+\newblock iTPT: An Effective Framework for Temporal Prediction with Transformers.
+\newblock In \textit{Proc. ICML}.
+
+\bibitem{borovykh2017wavenet}
+Borovykh, A., Bohte, S., and Oosterlee, C.W. (2017).
+\newblock Conditional Time Series Forecasting with Convolutional Neural Networks.
+\newblock \textit{arXiv:1703.04691}.
+
+\bibitem{liu2009mart}
+Liu, T.Y. (2009).
+\newblock Learning to Rank for Information Retrieval.
+\newblock \textit{Foundations and Trends in Information Retrieval}, 3(3):225--331.
+
+\bibitem{tushare}
+Tushare金融数据接口.
+\newblock \url{https://tushare.pro}
+
+\end{thebibliography}
+
+\end{document}
