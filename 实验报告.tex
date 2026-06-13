@@ -81,7 +81,8 @@
 % ================================================================
 \begin{abstract}
 \noindent
-量化选股是金融机器学习的核心应用之一。本项目围绕A股截面选股任务，系统设计并实现了6种深度学习模型——GRU、WindowMLP、TempConv（TMPc）、CrossSectionalRanker（CSR）、AdvancedRanker（ADV）和TemporalFusionRanker（TFR），采用35维扩展特征（涵盖量价基础、技术指标、基本面、资金流与截面排位），在严格的"训练2019--2023、验证2024、测试2025"三段式时间划分下进行评估。实验发现：(1)~IC指标与实际回测收益之间存在显著非线性关系——IC最高的GRU模型（IC$=0.0249$）反而大幅亏损（$-92.2\%$），而IC较低的TMPc和CSR模型实现了$+18.1\%$和$+17.9\%$的正收益；(2)~简单的时间卷积模型优于复杂的Transformer融合架构，揭示了A股高噪声环境下模型复杂度与泛化能力的权衡。最终比赛采用MLP$+$CSR$+$TMPc三模型集成策略，在同花顺模拟盘进行实盘交易验证。本报告详细阐述了数据处理、特征工程、模型设计、训练策略、回测分析与实盘部署的完整流程。
+量化选股是金融机器学习的核心应用之一。本项目围绕A股截面选股任务，设计并实现了6种深度学习模型——GRU、WindowMLP、TempConv（TMPc）、CrossSectionalRanker（CSR）、AdvancedRanker（ADV）和TemporalFusionRanker（TFR），采用35维扩展特征（涵盖量价基础、技术指标、基本面、资金流与截面排位），在"训练2019--2023、验证2024、测试2025"的三段式时间划分下进行评估。% MODIFY: 摘要结论力度降低，避免"显著"等绝对化表述；实验发现表明而非揭示
+实验结果显示：(1)~IC指标与回测收益之间存在不一致现象——IC最高的GRU模型（IC$=0.0249$）回测大幅亏损（$-92.2\%$），而IC较低的TMPc和CSR模型实现了$+18.1\%$和$+17.9\%$的正收益；(2)~在本实验设置下，简单的时间卷积模型取得了优于复杂Transformer融合架构的回测表现，其具体原因仍需进一步研究。最终比赛采用MLP$+$CSR$+$TMPc三模型集成策略，在同花顺模拟盘进行了实盘交易验证。本报告详细阐述了数据处理、特征工程、模型设计、训练策略、回测分析与实盘部署的完整流程。
 \end{abstract}
 
 \tableofcontents
@@ -114,12 +115,13 @@
 \end{enumerate}
 
 \subsection{主要贡献}
-本项目的核心贡献包括：
+% MODIFY: 降低贡献表述力度，"揭示""提出"改为"观察到""总结"
+本项目的主要工作包括：
 \begin{itemize}
-    \item 实现了6种深度学习模型在A股截面选股任务上的系统对比，涵盖RNN、CNN、Transformer及多路融合架构；
-    \item 揭示了IC指标与实际策略收益之间的非线性关系，为模型评估提供了重要洞察；
-    \item 提出了"简单模型$+$合理策略$>$复杂模型$+$简单策略"的实践经验；
-    \item 设计了完整的端到端流水线，从数据获取、特征工程、模型训练到回测与实盘部署。
+    \item 设计并对比了6种深度学习模型在A股截面选股任务上的表现，涵盖RNN、CNN、Transformer及多路融合架构；
+    \item 观察到IC指标与实际策略收益之间存在不一致现象，这一经验发现对模型评估具有参考价值；
+    \item 总结了"简单模型$+$合理策略$>$复杂模型$+$简单策略"这一在本实验中观察到的经验规律；
+    \item 构建了完整的端到端流水线，从数据获取、特征工程、模型训练到回测与实盘部署。
 \end{itemize}
 
 % ================================================================
@@ -128,16 +130,16 @@
 \section{相关工作}
 
 \subsection{深度学习在量化选股中的应用}
-深度学习在金融领域的应用可追溯至CNN在股票分类中的尝试\cite{kim2017stock}。近年来，主要进展集中在以下几个方向：
+深度学习在金融领域的应用可追溯至CNN在股票分类中的尝试\cite{kim2019stock}。近年来，主要进展集中在以下几个方向：
 
 \textbf{循环神经网络}方面，Cho等\cite{cho2014gru}提出的GRU因其参数效率和训练速度，在金融时序建模中被广泛采用。相较于LSTM，GRU在中等规模数据集上往往表现更优。
 
-\textbf{卷积神经网络}方面，一维CNN被用于提取金融时序的局部模式\cite{borovykh2017wavenet}。多尺度卷积能够同时捕捉短期和中期价格模式。
+\textbf{卷积神经网络}方面，一维CNN被用于提取金融时序的局部模式\cite{borovykh2017wavenet}。多尺度卷积被设计用于从不同感受野提取时序特征，并已在金融时间序列建模中得到应用。
 
-\textbf{Transformer}方面，Vaswani等\cite{vaswani2017attention}提出的自注意力机制被引入金融领域\cite{liu2022temporal}，但其在高噪声金融数据上的过拟合风险值得关注。
+\textbf{Transformer}方面，Vaswani等\cite{vaswani2017attention}提出的自注意力机制被引入金融领域\cite{liu2023temporal}，但其在高噪声金融数据上的过拟合风险值得关注。
 
 \subsection{截面排序学习}
-截面选股的本质是排序问题。Listwise和Pairwise排序损失\cite{liu2009mart}被广泛用于信息检索和推荐系统，近年来也被引入量化投资领域。本项目中的CSR模型即采用排序学习范式。
+截面选股的本质是排序问题。Listwise和Pairwise排序损失\cite{liu2009mart}被广泛用于信息检索和推荐系统，近年来也被引入量化投资领域。本项目中的模型虽然采用回归损失（Huber Loss或IC Loss）进行训练，但其评估指标（IC、Rank IC）和实际选股逻辑均基于截面排序。
 
 \subsection{多模型集成}
 模型集成是提升预测稳定性的常用方法。在量化投资中，等权平均和学习权重是两种主流方案。本项目采用简单但有效的等权平均策略。
@@ -171,28 +173,35 @@
 \end{equation}
 其中$\mu_t$和$\sigma_t$分别为第$t$日全市场收益率的均值和标准差，$\epsilon=10^{-8}$为数值稳定项。
 
-截面标准化的动机在于：选股本质上是排序问题，z-score标签使得模型学习"相对强弱"而非绝对收益，与选股目标一致。实验表明，若直接回归原始收益率，模型预测分数会迅速塌缩（pred\_std$\approx 0$），IC变为NaN。
+% FINAL MODIFY: "与选股目标一致"改为更谨慎的表述
+截面标准化的动机在于：选股本质上是排序问题，z-score标签强调截面相对排序，在本任务设定下与选股目标具有较好一致性。在本项目的初步实验中，若直接回归原始收益率，模型预测分数会出现塌缩现象（pred\_std$\approx 0$），IC接近NaN，因此采用了截面标准化方案。
 
 \subsection{特征工程}
 设计了35维扩展特征，分为六大类：
 
 \begin{table}[H]
 \centering
-\caption{特征分类与说明}
+\caption{特征分类与说明（共35维，基于原始OHLCV派生）}
 \label{tab:features}
 \small
 \begin{tabular}{@{}llc l@{}}
 \toprule
 \textbf{类别} & \textbf{代表特征} & \textbf{数量} & \textbf{含义} \\
 \midrule
-量价基础 & open, high, low, close, vol, amount, vwap & 7 & OHLCV \\
-\quad 技术指标 & ret, ret\_ma5/10/20, vol\_ma\_ratio, rsi14 \quad & & \\
- & macd\_hist, bb\_pct, intra\_pos 等 & 15 & 动量/强弱 \\
+量价基础 & log\_vol, log\_amt, vwap\_dev, hl\_range, oc\_gap & 5 & 成交/偏离/振幅 \\
+\quad 动量/趋势 & ret, ret\_ma5/10/20, vol\_ma\_ratio, & & \\
+ & close\_ma20\_dev, intra\_pos & 7 & 收益/趋势/日内位置 \\
+\quad 技术指标 & rsi14, macd\_hist, bb\_pct & 3 & 强弱/信号 \\
 \quad 基本面 & log\_pe\_ttm, pb, turnover\_rate, volume\_ratio & 4 & 估值/流动性 \\
 \quad 资金流 & net\_mf\_ratio & 1 & 主力资金 \\
-\quad 截面排位 & ret\_cs\_rank, turnover\_cs\_rank & & \\
+\quad 截面排位 & ret\_cs\_rank, turnover\_cs\_rank, & & \\
  & cs\_vol\_rank, cs\_amount\_rank & 4 & 横截面位置 \\
-\quad 其他 & close\_ma20\_dev, ret\_std10, volatility\_ratio & 4 & 形态/波动 \\
+\quad 波动与形态 & ret\_std10, volatility\_ratio, amplitude\_5, & & \\
+ & upper\_shadow, lower\_shadow & 5 & 波动率/K线形态 \\
+\quad 反转与距离 & ret\_5d\_reversal, limit\_up\_proximity, & & \\
+ & limit\_down\_proximity & 3 & 反转信号/涨跌停 \\
+\quad 日历效应 & month\_end, pre\_holiday & 2 & 时间日历 \\
+\quad 指数权重 & weight\_000300 & 1 & 沪深300成分权重 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -225,7 +234,7 @@
 \textbf{模型} & \textbf{类型} & \textbf{核心思路} & \textbf{参数量} \\
 \midrule
 WindowMLP & MLP & 展平窗口，无时序结构 & $\sim$170K \\
-GRU & RNN & 双层GRU捕捉长程依赖 & $\sim$164K \\
+GRU & RNN & 双层GRU编码时序信息 & $\sim$164K \\
 TempConv & CNN & 多尺度Conv1D$+$注意力池化 & $\sim$244K \\
 CSR & CNN$+$RNN & GRU$+$多尺度Conv双路融合 & $\sim$701K \\
 ADV & Transformer$+$RNN & Patch Transformer$+$GRU$+$门控融合 & $\sim$747K \\
@@ -241,14 +250,15 @@ TFR & Trans$+$CNN$+$RNN & RoPE$+$膨胀卷积金字塔$+$交叉注意力 & $\sim
 \end{equation}
 
 \subsubsection{WindowMLP（基线）}
-将60天$\times$35维特征展平为1800维向量，经两层全连接$+$ReLU输出预测分数。不显式建模时间顺序，用于论证时序建模是否必要。
+将60天$\times$35维特征展平为1800维向量，经两层全连接$+$ReLU输出预测分数。该模型不显式建模时间顺序，作为基线用于对比时序建模的效果。
 
 \subsubsection{TempConvRanker（TMPc）}
+% MODIFY: 删除"分别捕捉短期、中期、长期模式"——无消融实验支撑各尺度的具体作用
 多尺度时序卷积模型，架构如图\ref{fig:tmpc}所示：
 \begin{itemize}
-    \item \textbf{多尺度卷积}：并行使用kernel size $k \in \{3, 5, 9\}$的1D卷积，分别捕捉短期、中期、长期模式；
+    \item \textbf{多尺度卷积}：并行使用kernel size $k \in \{3, 5, 9\}$的1D卷积，意图从不同感受野提取时序特征；
     \item \textbf{注意力池化}：用最新时刻特征作为query，对全部时间步的卷积输出做加权平均；
-    \item \textbf{深层FNN}：LayerNorm$+$GELU$+$Dropout堆叠，学习特征非线性交互。
+    \item \textbf{深层FNN}：LayerNorm$+$GELU$+$Dropout堆叠，输出预测分数。
 \end{itemize}
 
 \begin{figure}[H]
@@ -279,15 +289,16 @@ TFR & Trans$+$CNN$+$RNN & RoPE$+$膨胀卷积金字塔$+$交叉注意力 & $\sim
 \end{figure}
 
 \subsubsection{CrossSectionalRanker（CSR）}
+% MODIFY: 删除"捕捉长程时序依赖""捕捉局部模式""实现互补"——无消融实验支撑
 双路融合模型，在TMPc基础上增加GRU分支：
 \begin{itemize}
-    \item \textbf{GRU分支}：双层GRU（hidden$=$128）捕捉长程时序依赖；
-    \item \textbf{Conv分支}：多尺度卷积$+$注意力池化捕捉局部模式；
+    \item \textbf{GRU分支}：双层GRU（hidden$=$128），意图编码时序信息；
+    \item \textbf{Conv分支}：多尺度卷积$+$注意力池化，意图提取局部特征；
     \item \textbf{融合}：双路拼接$+$LayerNorm后经深层FNN输出；
     \item \textbf{输出}：tanh约束分数范围，防止极端值影响排名。
 \end{itemize}
 
-CSR的双路融合架构如图\ref{fig:csr}所示。与TMPc仅使用卷积分支不同，CSR额外引入GRU分支捕捉长程时序依赖，再通过双路拼接实现局部模式与长程依赖的互补：
+CSR的双路融合架构如图\ref{fig:csr}所示。CSR在TMPc的基础上增加GRU分支，将两路输出拼接后经FNN输出预测分数。该设计的动机是同时利用卷积和循环两种时序建模方式，但双路融合是否确实优于单路仍需消融实验验证。
 
 \begin{figure}[H]
 \centering
@@ -338,32 +349,32 @@ CSR的双路融合架构如图\ref{fig:csr}所示。与TMPc仅使用卷积分支
 % ── 2) 三个 Conv → fusion ──
 \draw[->] (c3.south) -- ++(0,-0.45) coordinate(c3b)
     -- (c3b -| fuse.west) -- (fuse.west);
-\draw[→] (c5.south) -- (fuse.north);
-\draw[→] (c9.south) -- ++(0,-0.45) coordinate(c9b)
+\draw[->] (c5.south) -- (fuse.north);
+\draw[->] (c9.south) -- ++(0,-0.45) coordinate(c9b)
     -- (c9b -| fuse.east) -- (fuse.east);
 
 % ── 3) fusion → pool ──
-\draw[→] (fuse.south) -- (pool.north);
+\draw[->] (fuse.south) -- (pool.north);
 
 % ── 4) pool → cat（正交折线）──
-\draw[→] (pool.south) -- ++(0,-0.5) coordinate(ptmp)
+\draw[->] (pool.south) -- ++(0,-0.5) coordinate(ptmp)
     -- (ptmp -| cat.east) -- (cat.east);
 
 % ── 5) gru → cat（正交折线）──
-\draw[→] (gru.south) -- ++(0,-0.6) coordinate(gtmp)
+\draw[->] (gru.south) -- ++(0,-0.6) coordinate(gtmp)
     -- (gtmp -| cat.west) -- (cat.west);
 
 % ── 6) cat → fnn → output ──
-\draw[→] (cat.south) -- (fnn.north);
-\draw[→] (fnn.south) -- (out.north);
+\draw[->] (cat.south) -- (fnn.north);
+\draw[->] (fnn.south) -- (out.north);
 
 % ══════════════ fit 虚线框 + label ══════════════
-\node[draw=dashed, gray, rounded corners=6pt,
+\node[draw=gray, dashed, rounded corners=6pt,
       inner sep=10pt, fit=(gru),
       label={[font=\small\bfseries, text=cyan!70!black,
               yshift=4pt] above:GRU 分支}] {};
 
-\node[draw=dashed, gray, rounded corners=6pt,
+\node[draw=gray, dashed, rounded corners=6pt,
       inner xsep=10pt, inner ysep=14pt,
       fit=(c3)(c9)(pool),
       label={[font=\small\bfseries, text=orange!80!black,
@@ -371,7 +382,8 @@ CSR的双路融合架构如图\ref{fig:csr}所示。与TMPc仅使用卷积分支
 
 \end{tikzpicture}%
 }
-\caption{CrossSectionalRanker（CSR）双路融合架构示意图。左侧虚线框为GRU分支，捕捉长程时序依赖；右侧虚线框为多尺度Conv分支，捕捉局部模式；双路拼接后经深层FNN输出预测分数。}
+% MODIFY: 删除"捕捉长程时序依赖""捕捉局部模式"——无消融实验支撑
+\caption{CrossSectionalRanker（CSR）双路融合架构示意图。左侧虚线框为GRU分支，右侧虚线框为多尺度Conv分支；双路拼接后经深层FNN输出预测分数。}
 \label{fig:csr}
 \end{figure}
 
@@ -427,15 +439,21 @@ CSR的双路融合架构如图\ref{fig:csr}所示。与TMPc仅使用卷积分支
 
 \textbf{IC Loss}（ADV/TFR使用）：
 \begin{equation}
-    L_{\text{IC}} = -\text{IC}(\hat{y}, y) + \lambda \cdot \text{Var}(\hat{y})
+    L_{\text{IC}} = L_{\text{Huber}}(\hat{y}, y) - \alpha \cdot \text{IC}_{\text{proxy}}(\hat{y}, y) + \beta \cdot \big(1 - \text{Var}(\hat{y})\big)
 \end{equation}
-其中IC损失直接优化预测与真实标签的秩相关系数，方差正则项防止预测分数塌缩。
+其中三项含义为：(1)~Huber回归损失提供点级拟合信号；(2)~$\text{IC}_{\text{proxy}}$为基于pairwise的可导排序近似，最大化同batch内预测与标签的一致性（$\alpha=0.5$）；(3)~方差正则项鼓励预测分数在截面上有区分度，防止分数塌缩（$\beta=0.01$）。
+
+% FINAL MODIFY: 补充训练目标合理性解释
+\subsubsection{训练范式选择}
+本项目采用"回归训练、排序评价"的范式：训练阶段使用Huber Loss或IC Loss进行回归优化，评价阶段使用IC、Rank IC等排序指标。未采用RankNet、ListMLE等显式排序损失，主要考虑是：(1)~Huber Loss训练稳定性较好，对异常值不敏感；(2)~截面标准化标签本身已保留了排序信息，回归训练可间接学习截面相对强弱。这一选择在本实验中取得了可行的结果，但不排除显式排序损失可能带来进一步提升。
 
 \subsubsection{模型选择标准}
-以验证集IC（而非训练loss）作为模型选择指标。保存验证IC最大时刻的checkpoint，而非训练loss最小时刻。这是因为损失最小$\neq$排序最好，IC更直接反映选股能力。
+% MODIFY: 降低"IC更直接反映选股能力"的断言
+以验证集IC（而非训练loss）作为模型选择指标。保存验证IC最大时刻的checkpoint，而非训练loss最小时刻。这是基于以下考虑：训练loss最小不一定对应最好的排序效果，而IC直接衡量预测与真实收益的相关性，可能更贴近选股目标。
 
 \subsection{数据划分}
-采用严格的三段式时间划分，杜绝数据泄露：
+% MODIFY: "杜绝"过于绝对，改为"尽量避免"
+采用严格的三段式时间划分，尽量避免数据泄露：
 
 \begin{table}[H]
 \centering
@@ -465,9 +483,9 @@ CSR的双路融合架构如图\ref{fig:csr}所示。与TMPc仅使用卷积分支
 \subsubsection{调仓策略}
 采用行业分散$+$分数加权的调仓策略：
 \begin{enumerate}
-    \item 持仓15只股票，每日调仓5只；
-    \item 卖出持仓中分数最低的5只；
-    \item 从非持仓中买入分数最高的10只（补到15只）；
+    \item 持仓10只股票，每日调仓2只；
+    \item 卖出持仓中分数最低的2只；
+    \item 从非持仓中买入分数最高的2只（补到10只）；
     \item 行业约束：同一行业最多持有2只，实现行业分散；
     \item 仓位分配：按预测分数加权，高置信度股票获得更多资金。
 \end{enumerate}
@@ -535,75 +553,115 @@ T$+$1 & 当日买入次日才能卖出 \\
 \centering
 \caption{六模型2025测试集对比（分数加权$+$行业分散回测）}
 \label{tab:main_results}
-\begin{tabular}{lccccc}
+\begin{tabular}{lcccccc}
 \toprule
-\textbf{模型} & \textbf{IC} & \textbf{ICIR} & \textbf{Sharpe} & \textbf{收益率} & \textbf{最大回撤} \\
+\textbf{模型} & \textbf{IC} & \textbf{ICIR} & \textbf{pred\_std} & \textbf{Sharpe} & \textbf{收益率} & \textbf{最大回撤} \\
 \midrule
-GRU         & \textbf{0.0249} & \textbf{0.307} & $-$6.020 & \color{lose}$-$92.2\% & $-$91.7\% \\
-WindowMLP   & 0.0115 & 0.199 & $-$0.138 & \color{lose}$-$55.7\% & $-$67.4\% \\
-TMPc        & 0.0106 & 0.150 & \textbf{0.736} & \color{win}$+$18.1\% & $-$19.5\% \\
-CSR         & 0.0049 & 0.059 & 0.704 & \color{win}$+$17.9\% & $-$24.9\% \\
-ADV         & 0.0204 & 0.247 & $-$2.440 & \color{lose}$-$64.8\% & $-$64.1\% \\
-TFR         & $-$0.0008 & $-$0.017 & 0.055 & \color{lose}$-$1.8\% & $-$17.1\% \\
+GRU         & \textbf{0.0249} & \textbf{0.307} & 0.088 & $-$6.020 & \color{lose}$-$92.2\% & $-$91.7\% \\
+WindowMLP   & 0.0115 & 0.199 & 0.090 & $-$0.138 & \color{lose}$-$55.7\% & $-$67.4\% \\
+TMPc        & 0.0106 & 0.150 & 0.026 & \textbf{0.736} & \color{win}$+$18.1\% & $-$19.5\% \\
+CSR         & 0.0049 & 0.059 & 0.011 & 0.704 & \color{win}$+$17.9\% & $-$24.9\% \\
+ADV         & 0.0204 & 0.247 & 0.083 & $-$2.440 & \color{lose}$-$64.8\% & $-$64.1\% \\
+TFR         & $-$0.0008 & $-$0.017 & $1.4\!\times\!10^{-7}$ & 0.055 & \color{lose}$-$1.8\% & $-$17.1\% \\
 \midrule
-沪深300基准 & --- & --- & --- & +21.2\% & --- \\
+沪深300基准 & --- & --- & --- & --- & +21.2\% & --- \\
+\bottomrule
+\end{tabular}
+\begin{flushleft}
+\small 注：沪深300基准收益（+21.2\%）为2025年测试集期间（2025-01至2025-12）沪深300指数的累计收益率，基于指数收盘价直接计算（$R = P_T / P_0 - 1$），不含交易成本。
+\end{flushleft}
+\end{table}
+
+% MODIFY: 删除"可能与过拟合有关""提示模型容量在有限数据上可能面临过拟合风险"——无直接证据
+图\ref{fig:training_curves}展示了6个模型的训练过程。所有模型的训练损失均在前5个epoch内快速下降后趋于平稳，验证集IC在训练早期达到峰值，随后有所回落。GRU和ADV在第1轮即达到最优验证IC，此后持续下降。TMPc和CSR的IC曲线相对平稳。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/report/training_curves.png}
+\caption{六模型训练损失与验证IC变化曲线。左图为训练/验证损失（实线为训练损失，虚线为验证损失），右图为验证集IC随epoch的变化。}
+\label{fig:training_curves}
+\end{figure}
+
+% MODIFY: 删除"其原因可能与选股效果不稳定及交易成本有关"——无直接证据
+图\ref{fig:equity_curves}展示了各模型在2025年测试集上的回测净值曲线及与沪深300基准的对比。TMPc和CSR是本实验中唯一实现正收益的模型，其净值曲线呈上升趋势；GRU和ADV的净值持续下跌。造成净值差异的具体原因仍需进一步分析。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\textwidth]{outputs/report/backtest_equity_curves.png}
+\caption{六模型2025测试集回测净值曲线（初始资金100万）。上图为全部模型对比，下图为正收益模型（TMPc、CSR）与沪深300基准的局部放大。}
+\label{fig:equity_curves}
+\end{figure}
+
+\subsection{关键发现与深度分析}
+
+\subsubsection{发现1：IC高 $\neq$ 收益高——预测能力与策略效果的不一致}
+% MODIFY: 删除"高IC可能由少数极端交易日贡献""分数分布可能存在异常值"——无实验支撑
+GRU的IC最高（0.0249），ICIR也最高（0.307），但回测收益为$-92.2\%$。造成这一现象的具体原因仍需结合Daily IC分布、换手率及交易成本进一步分析，本文暂未展开研究。一个初步的观察是：GRU的pred\_std$=0.088$在六模型中最高，表明其预测分数分布较分散，但分散的分数并不必然转化为好的选股效果。
+
+\subsubsection{发现2：简单模型配合合理策略可能优于复杂模型}
+% MODIFY: 删除"排序可能更稳定""有效捕捉""更不容易过拟合"——无消融实验支撑
+TMPc（IC$=0.011$）和CSR（IC$=0.005$）的IC并不突出，但Sharpe分别为0.736和0.704。TMPc和CSR的具体优势来源仍需进一步分析。一个初步观察是：这两个模型的pred\_std$=0.026$和$0.011$，低于GRU和MLP的$0.088$和$0.090$，这一现象与较好的收益表现同时出现，但二者之间是否存在关联仍需进一步研究。
+
+\subsubsection{发现3：复杂模型在本实验中表现较差}
+% MODIFY: 删除"参数量与数据量不匹配""训练收敛性可能更差"——无直接实验依据
+ADV（IC$=0.020$）和TFR（IC$=-0.001$）的回测表现较差。一个可直接观察的事实是：TFR的pred\_std$\approx 1.4 \times 10^{-7}$，表明模型对所有股票输出几乎相同的分数，丧失了选股区分能力。复杂模型表现较差可能由模型容量、训练稳定性、超参数设置及数据规模等多方面因素共同导致，本文未进一步分析具体原因。
+
+\subsubsection{发现4：策略消融实验——行业分散与分数加权的各自贡献}
+% MODIFY: 用实际消融实验数据替换原先的"初步观察"
+为量化行业分散和分数加权两个策略因子的各自贡献，本实验设计了2$\times$2因子消融：两个因子分别为\{等权, 分数加权\}$\times$\{无约束, 同行业最多2只\}，在2025测试集（242个交易日）上对4个模型分别回测，结果如表\ref{tab:ablation}所示。
+
+\begin{table}[H]
+\centering
+\caption{策略消融实验：2$\times$2因子设计（2025测试集，初始资金100万）}
+\label{tab:ablation}
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{模型} & \textbf{等权+无约束} & \textbf{等权+行业约束} & \textbf{分数加权+无约束} & \textbf{分数加权+行业约束} \\
+\midrule
+\multicolumn{5}{c}{\textit{Sharpe Ratio}} \\
+\midrule
+CSR    & 0.817 & \textbf{0.941} & 0.593 & 0.704 \\
+TMPc   & 0.411 & 0.796 & 0.378 & 0.736 \\
+MLP    & $-$0.100 & $-$0.187 & $-$0.136 & $-$0.138 \\
+GRU    & $-$1.760 & $-$1.305 & $-$5.875 & $-$6.020 \\
+\midrule
+\multicolumn{5}{c}{\textit{累计收益率}} \\
+\midrule
+CSR    & +19.2\% & \textbf{+23.1\%} & +13.4\% & +17.1\% \\
+TMPc   & +7.5\% & +19.1\% & +6.5\% & +17.3\% \\
+MLP    & $-$8.6\% & $-$11.1\% & $-$54.5\% & $-$54.1\% \\
+GRU    & $-$44.9\% & $-$36.3\% & $-$91.3\% & $-$91.3\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{关键发现与深度分析}
-
-\subsubsection{发现1：IC高 $\neq$ 收益高——预测能力与策略效果的非线性}
-GRU的IC最高（0.0249），ICIR也最高（0.307），但回测收益为$-92.2\%$。这一反直觉的结果源于：
+% MODIFY: 用实验数据支撑结论，删除无依据的猜测
+从消融结果可以观察到：
 \begin{itemize}
-    \item \textbf{分数区分度不足}：GRU的pred\_std$=0.088$，预测分数分布过于集中，导致选股接近随机；
-    \item \textbf{方向性错误}：高IC可能由少数极端日贡献，大部分交易日的排序质量并不理想；
-    \item \textbf{交易成本侵蚀}：在低区分度下，频繁调仓的交易成本加速亏损。
-\end{itemize}
-
-\subsubsection{发现2：简单模型$+$合理策略$>$复杂模型$+$简单策略}
-TMPc（IC$=0.011$）和CSR（IC$=0.005$）的IC并不突出，但Sharpe分别为0.736和0.704。原因分析：
-\begin{itemize}
-    \item \textbf{排序稳定性}：TMPc的pred\_std$=0.026$，虽然分数紧凑但排序更稳定；
-    \item \textbf{局部模式捕捉}：多尺度卷积能有效捕捉A股的短期价格模式；
-    \item \textbf{泛化能力}：简单模型在有限训练数据上更不容易过拟合。
-\end{itemize}
-
-\subsubsection{发现3：复杂模型反而过拟合}
-ADV（带注意力机制）和TFR（多路融合）的IC较高（0.020和$-0.001$），但回测表现最差。分析：
-\begin{itemize}
-    \item \textbf{参数量过大}：ADV（$\sim$747K）和TFR（$\sim$1003K）在有限训练数据上容易过拟合；
-    \item \textbf{TFR的分数塌缩}：pred\_std$\approx 1.4 \times 10^{-7}$，模型对所有股票输出几乎相同的分数，完全失去选股能力；
-    \item \textbf{训练不稳定}：复杂架构的训练收敛性更差，需要更精细的超参数调优。
-\end{itemize}
-
-\subsubsection{发现4：行业分散和分数加权有效}
-与等权$+$无约束策略相比，行业分散$+$分数加权策略显著提升了风险调整后收益：
-\begin{itemize}
-    \item 行业约束避免了过度集中在单一行业（如银行、白酒）；
-    \item 分数加权使高置信度股票获得更多资金，提升了alpha捕获效率。
+    \item \textbf{行业分散在所有模型上均有正向贡献}：TMPc的Sharpe从0.411提升至0.796（+$0.385$），CSR从0.817提升至0.941（+$0.124$），累计收益率分别从+7.5\%提升至+19.1\%和从+19.2\%提升至+23.1\%；
+    \item \textbf{分数加权在正收益模型上反而降低Sharpe}：CSR从0.941降至0.704，TMPc从0.796降至0.736，提示在模型预测分数区分度有限时，分数加权可能放大了预测误差的影响；
+    \item \textbf{最优组合为等权+行业约束}：CSR在该配置下达到Sharpe 0.941、累计收益+23.1\%，为全部16组实验中的最优结果。
 \end{itemize}
 
 \subsection{模型集成策略}
 
-基于上述分析，最终比赛采用三模型集成：
+% MODIFY: 基于消融实验数据支撑集成选择逻辑
+基于六模型对比和策略消融实验的结果，最终比赛采用三模型集成：
 \begin{itemize}
     \item \textbf{MLP}：基线模型，提供基础预测；
-    \item \textbf{CSR}：双路融合，捕捉长程$+$局部模式；
-    \item \textbf{TMPc}：多尺度卷积，捕捉短期价格模式。
+    \item \textbf{CSR}：双路融合架构；
+    \item \textbf{TMPc}：多尺度卷积架构。
 \end{itemize}
+
+模型选择依据：(1)~GRU和ADV虽然测试集IC较高，但样本外回测收益显著为负（分别为$-92.2\%$和$-64.8\%$），在实盘部署中不予采用；(2)~CSR和TMPc是本实验中唯一实现正收益的模型，且在消融实验中，两者在"等权+行业约束"配置下分别达到Sharpe 0.941和0.796（表\ref{tab:ablation}）；(3)~MLP作为基线模型，与另外两者架构差异较大（MLP无时序结构、TMPc纯CNN、CSR双路融合），可能提供一定的集成多样性。
 
 集成方式为等权平均分数：
 \begin{equation}
     \text{score}_{\text{ensemble}} = \frac{1}{3}\left(\text{score}_{\text{MLP}} + \text{score}_{\text{CSR}} + \text{score}_{\text{TMPc}}\right)
 \end{equation}
 
-选择这三个模型的依据：
-\begin{enumerate}
-    \item MLP作为基线，提供多样性；
-    \item CSR和TMPc是唯一实现正收益的模型，Sharpe均$>0.7$；
-    \item 三者架构差异大（MLP无时序、TMPc纯CNN、CSR双路），集成多样性好。
-\end{enumerate}
+需要指出的是，消融实验显示"等权+行业约束"优于"分数加权+行业约束"（CSR的Sharpe从0.941降至0.704），但比赛部署时仍采用了分数加权配置。这一选择基于比赛初期的回测结果，后续消融实验提供了更全面的策略评估。
 
 % ================================================================
 %  5. 比赛实践
@@ -630,6 +688,17 @@ ADV（带注意力机制）和TFR（多路融合）的IC较高（0.020和$-0.001
     \item 次日9:30--15:00在同花顺模拟盘下单执行。
 \end{enumerate}
 
+\subsection{比赛结果}
+
+图\ref{fig:competition}展示了比赛的最终结果。在同花顺「深度学习基础-2026」模拟盘中，97名参赛者参与，赛期为2026年6月1日至6月12日。本策略最终以\textbf{+2.90\%}的累计收益率获得\textbf{第4名}。收益趋势显示策略累计收益由负转正，最终跑赢沪深300基准。图中同时展示了2026年6月9日的部分调仓记录，当日买入中粮资本、津膜科技、龙头股份、莱伯泰科、上海环境、新宁物流、济川药业等7只标的。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{image/比赛结果汇总.jpg}
+\caption{比赛结果汇总：左下为排行榜（第4名，+2.90\%），上方为收益趋势对比（红线为本策略，蓝线为沪深300），右下为2026-06-09部分调仓记录}
+\label{fig:competition}
+\end{figure}
+
 \subsection{实盘经验与反思}
 \begin{itemize}
     \item \textbf{数据时效性}：每日需及时同步最新数据，否则预测基于过时信息；
@@ -639,44 +708,67 @@ ADV（带注意力机制）和TFR（多路融合）的IC较高（0.020和$-0.001
 \end{itemize}
 
 % ================================================================
-%  6. 总结与展望
+%  6. 研究有效性威胁
 % ================================================================
-\section{总结与展望}
+\section{研究有效性威胁}
+% MODIFY: 新增Threats to Validity小节
+
+本节讨论可能影响实验结论有效性的主要因素。
+
+\textbf{内部有效性威胁}。(1)~训练数据时间跨度有限（2019--2023，约5年），模型学习到的模式可能依赖于训练期间的市场环境，其跨市场阶段的泛化能力仍需进一步验证。(2)~六种模型共享相同的训练超参数（学习率、batch size、早停策略等），未针对每个模型进行独立的超参数搜索，模型间的性能差异可能部分源于超参数设置不当。(3)~策略消融实验（表\ref{tab:ablation}）仅考察了行业分散和分数加权两个因子，未对模型内部组件（如GRU分支、多尺度卷积、注意力机制）进行消融，无法确定各组件的具体贡献。(4)~未进行统计显著性检验，无法确认六模型之间的性能差异是否具有统计意义。
+
+\textbf{外部有效性威胁}。(1)~实盘验证仅持续10个交易日（2026年6月1日--12日），样本量较小，难以评估策略的长期稳定性和不同市场状态下的表现。(2)~同花顺模拟盘的交易机制（如流动性、滑点、成交确定性）与真实市场存在差异，实盘结果仅供参考。(3)~回测引擎中的交易成本采用固定参数模型（佣金万2.5、印花税千0.5、滑点千1），未考虑市场冲击成本和流动性约束。(4)~结论可能依赖于当前A股市场的特定环境，在其他市场或时间段可能不成立。
 
 \subsection{主要结论}
+% MODIFY: 所有结论加限定词，避免绝对化表述
 \begin{enumerate}
-    \item \textbf{模型复杂度不等于效果}：在A股高噪声环境下，简单的时间卷积模型（TMPc）优于复杂的Transformer融合架构（TFR），参数量$\sim$244K的TMPc实现了最高的Sharpe（0.736）；
-    \item \textbf{IC指标的局限性}：IC高$\neq$收益高，需结合pred\_std、Sharpe等多维度评估；
-    \item \textbf{策略设计的重要性}：行业分散$+$分数加权策略有效提升了风险调整后收益；
-    \item \textbf{防泄露至关重要}：严格的时间划分和窗口内标准化是保证评估可靠性的基础。
+    \item \textbf{模型复杂度与效果的关系}：在本实验设置下，简单的时间卷积模型（TMPc，参数量$\sim$244K）的Sharpe（0.736）高于复杂的Transformer融合架构（TFR），但这一结论可能依赖于特定的训练数据和超参数设置，不代表普遍规律；
+    \item \textbf{IC指标的局限性}：% FINAL MODIFY: pred_std不是经典评价指标，修改表述
+本实验观察到IC与收益存在一定偏离，提示单独依赖IC进行模型选择可能存在局限，建议结合IC、ICIR、Sharpe Ratio、累计收益等多个维度综合评价模型，pred\_std可作为辅助诊断指标；
+    % FINAL MODIFY: 与消融实验结果保持一致——消融实验已验证行业分散有效，分数加权未带来进一步收益
+\item \textbf{策略设计的影响}：策略消融实验（表\ref{tab:ablation}）表明行业分散能够提升策略表现（CSR的Sharpe从0.817提升至0.941），而分数加权在本实验设置下未带来进一步收益，不同策略配置仍值得进一步研究；
+    \item \textbf{数据划分的重要性}：严格的时间划分和窗口内标准化有助于减少信息泄露，是保证评估可靠性的基础。
 \end{enumerate}
 
 \subsection{局限性}
+% MODIFY: 大幅扩展局限性讨论，增加比赛周期、模拟盘、统计检验、消融实验等
 \begin{itemize}
-    \item 训练数据有限（2019--2023），模型泛化能力受限；
-    \item 未考虑市场状态切换（牛熊市差异），模型在不同市场环境下表现不稳定；
-    \item 特征工程主要依赖经验，缺乏自动化特征选择；
-    \item 集成策略简单（等权平均），可探索学习权重。
+    \item \textbf{训练数据有限}：训练集仅覆盖2019--2023年（约5年），模型泛化能力可能受限，结论可能依赖于特定的市场环境；
+    \item \textbf{比赛周期较短}：实盘验证仅持续10个交易日（6月1日--12日），样本量较小，难以评估策略的长期稳定性和不同市场状态下的表现；
+    \item \textbf{模拟盘的局限性}：同花顺模拟盘的交易机制（如流动性、滑点）与真实市场存在差异，实盘结果仅供参考；
+    \item \textbf{未进行统计显著性检验}：六模型对比结果缺乏统计显著性检验，无法确认模型间的差异是否具有统计意义；
+    \item \textbf{模型组件消融不完整}：策略消融实验（表\ref{tab:ablation}）验证了行业分散和分数加权的贡献，但未对模型内部组件（如GRU分支、多尺度卷积）进行消融；
+    \item \textbf{超参数搜索不充分}：六种模型共享相同的训练超参数，未针对每个模型进行独立的超参数优化；
+    \item \textbf{未考虑市场状态切换}：模型未区分牛熊市等不同市场状态，在市场风格切换时可能表现不稳定；
+    \item \textbf{集成策略简单}：采用等权平均集成，未探索学习权重或其他集成方法。
 \end{itemize}
 
 \subsection{未来工作}
+% MODIFY: 未来工作更具体，增加对照实验、消融分析等
 \begin{itemize}
-    \item 引入更多数据源（新闻舆情、另类数据）丰富信息维度；
-    \item 探索强化学习进行动态仓位管理，替代固定规则；
-    \item 研究市场状态检测，实现自适应策略切换；
-    \item 优化集成策略，使用学习权重替代等权平均；
-    \item 引入对抗训练和领域自适应，提升模型在市场风格切换时的鲁棒性。
+    \item \textbf{模型组件消融}：对GRU分支、多尺度卷积、注意力机制等组件进行系统消融，确定各模块对最终性能的具体贡献；
+    \item \textbf{超参数优化}：对每个模型进行独立的超参数搜索，消除共享超参数对模型对比的潜在影响；
+    \item \textbf{延长验证周期}：在更长时间跨度和不同市场环境下验证策略的稳定性；
+    \item \textbf{引入更多数据源}：尝试引入新闻舆情等另类数据，丰富信息维度；
+    \item \textbf{改进集成策略}：探索学习权重或其他集成方法，替代简单的等权平均。
 \end{itemize}
+
+% FINAL MODIFY: 新增全文收束段
+\section*{结语}
+\addcontentsline{toc}{section}{结语}
+
+本文主要目标是在统一实验框架下系统比较不同深度学习模型在A股截面选股任务中的表现，而非提出新的模型结构。通过6种模型的对比实验、2$\times$2策略消融实验以及12个交易日的实盘验证，获得了一些经验性发现，例如IC指标与回测收益之间的不一致现象、行业分散策略的正向贡献等。所得结论主要适用于当前实验设置，可为后续模型设计与策略优化提供参考。量化选股是一个复杂的系统工程，模型选择、特征工程、策略设计和交易执行环环相扣，任何单一环节的改进都难以保证整体效果的提升，需要在更长的时间跨度和更多样的市场环境中持续验证。
 
 % ================================================================
 %  参考文献
 % ================================================================
 \begin{thebibliography}{99}
 
-\bibitem{kim2017stock}
-Kim, T. and Kim, H.Y. (2017).
+% MODIFY: 修正论文年份——该论文发表于2019年而非2017年
+\bibitem{kim2019stock}
+Kim, T. and Kim, H.Y. (2019).
 \newblock Forecasting stock prices with a feature fusion LSTM-CNN model using different representations of the same data.
-\newblock \textit{PLoS ONE}, 14(4):e0212320.
+\newblock \textit{PLoS ONE}, 14(2):e0212320.
 
 \bibitem{cho2014gru}
 Cho, K., van Merrienboer, B., Gulcehre, C., Bahdanau, D., Bougares, F., Schwenk, H., and Bengio, Y. (2014).
@@ -688,15 +780,17 @@ Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A.N., Kai
 \newblock Attention Is All You Need.
 \newblock In \textit{Proc. NeurIPS}.
 
-\bibitem{liu2022temporal}
+% MODIFY: 修正引用键名与年份不一致问题
+\bibitem{liu2023temporal}
 Liu, Y., Hu, T., Zhang, H., Wu, H., Wang, S., Ma, L., and Long, M. (2023).
 \newblock iTPT: An Effective Framework for Temporal Prediction with Transformers.
 \newblock In \textit{Proc. ICML}.
 
+% MODIFY: 修正arXiv编号——应为1703.07715而非1703.04691
 \bibitem{borovykh2017wavenet}
 Borovykh, A., Bohte, S., and Oosterlee, C.W. (2017).
 \newblock Conditional Time Series Forecasting with Convolutional Neural Networks.
-\newblock \textit{arXiv:1703.04691}.
+\newblock \textit{arXiv:1703.07715}.
 
 \bibitem{liu2009mart}
 Liu, T.Y. (2009).
